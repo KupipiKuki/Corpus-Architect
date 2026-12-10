@@ -1,0 +1,183 @@
+# Corpus Architect — contract
+
+**Status:** design. This document states what the layer is and where its
+boundaries are. It is the canonical description; the harvester's copy
+(`docs/INTERIM_TASK_ARCHITECT_CONTRACT.md`) is now historical and points here.
+
+Last revised: 2026-12-09.
+
+---
+
+## 1. Purpose
+
+A project architect states a **need** — "this cluster needs specialists in
+technical documentation", or "we need more Python code at this shape". Nothing
+today turns that need into a concrete harvestable request, and nothing judges
+what comes back.
+
+The Corpus Architect does both:
+
+1. interpret the requirement;
+2. build a **harvest handoff** the Dataset Harvester accepts;
+3. declare the **QAQC protocol** before data arrives;
+4. invoke the harvester, then judge what it returned;
+5. **audit** — accept, refine the category, or request more;
+6. repeat until met, exhausted, or the attempt cap is reached;
+7. route the outcomes: good sets downstream, unused sets to a categorised
+   archive, everything to a lessons-learned record.
+
+## 2. Topology
+
+```
+Project Architect (agent)
+      │  requirement + handoff
+      ▼
+Corpus Architect (agent, this repo)      intelligence: plans, judges, routes
+      │  harvest handoff
+      │  QAQC protocol
+      ▼
+Harvester (agent, invoked by this layer)  mechanical: gathers, reports
+      ▲
+      └──── returns datasets + provenance + mechanical facts → verdict → route
+```
+
+- The project architect is an agent that invokes this layer.
+- This layer is an agent that invokes the harvester.
+- The harvester's **handoff contract lives in the harvester agent's
+  instructions**; this layer calls it with a conforming request. See
+  `docs/HARVEST_HANDOFF.md`.
+
+## 3. Division of judgement
+
+This is the load-bearing rule of the design.
+
+| Concern | Owned by | Evidence |
+|---|---|---|
+| Licence permitted | **Harvester** | allowlist + decision ledger |
+| Split integrity, no train/eval leak | **Harvester** | `content_index` ownership |
+| Provenance pinned and truthful | **Harvester** | sidecar + export gate |
+| Format readable, rows parse | **Harvester** | statuses + `schema_json` |
+| Is it relevant to the need? | **Corpus Architect** | QAQC protocol |
+| Is the quality sufficient? | **Corpus Architect** | QAQC protocol |
+| Is there enough of it? | **Corpus Architect** | yield measurement |
+| Is this the right category at all? | **Corpus Architect** | category selection |
+
+**The harvester never judges suitability; this layer never overrides a
+mechanical failure.** This layer may only add *stricter* checks — it cannot
+accept data the harvester refused to export.
+
+## 4. Responsibilities in order
+
+### 4.1 Interpret
+Identify the domain, expected data shape (code / QA / prose / tabular), quality
+bar, and stopping conditions (target volume, attempt cap).
+
+### 4.2 Plan
+Produce a harvest handoff conforming to `docs/HARVEST_HANDOFF.md`: request
+identity, category shape, sources allowed, limits, licence policy, and the
+acceptance expectation in terms the QAQC protocol can test.
+
+### 4.3 Declare QAQC
+State, **before** harvesting, how returned data will be judged — the mechanical
+checks the harvester already enforces (so they are not re-litigated) plus the
+suitability checks only this layer can make. The protocol is recorded with the
+request.
+
+### 4.4 Invoke and judge
+Call the harvester, receive the package, run the protocol. **The verdict is
+recorded against the request** — this is the point the owner called out: the
+decision on whether data is good is stored, not implicit.
+
+### 4.5 Audit and iterate
+On the verdict: **accept**, **refine** (narrower query, different source, tighter
+shape), or **request more** (same category, deeper). Repeat until met,
+source-exhausted (the harvester reports it plainly), or the attempt cap is hit.
+Every iteration's request, verdict and outcome is retained.
+
+On exhaustion a request may escalate to the **Dataset Generator** — a separate
+project — to propose a corpus for a domain that has none. This layer owns the
+admission decision on generated data exactly as it owns QAQC on harvested data.
+
+### 4.6 Route
+- **good sets** → downstream (training);
+- **unused / processed sets** → a categorised archive for future use;
+- **everything** → a lessons-learned record.
+
+## 5. What exists to build on
+
+The harvester already provides the fan-out this layer needs:
+
+| Capability | Surface |
+|---|---|
+| One category per call | `--category NAME` |
+| Config | `--config categories.yaml` |
+| Pinned Kaggle reads | `--kaggle-config PATH` |
+| Discovery filtering (opt-in) | `--discovery-config PATH` |
+| Parallelism / timeout | `--workers N`, `--timeout SECONDS` |
+| Export gate | `--export-check` |
+| Duplicate profile | `--duplicate-report PATH` |
+| Corrective levers | `--recover`, `--retire-source`, `--defer-source` |
+| Return surface | `harvest_manifest.json`, staging tree, `*.provenance.json`, export report |
+
+## 6. Mechanisms this layer must build
+
+1. **Request identity and persistence** — one record per request: the ask, the
+   handoff, the QAQC protocol, each returned package, each verdict.
+2. **Verdict write-back** — the suitability decision stored against the request.
+3. **Lessons-learned capture** — a structured record of each loop.
+4. **Archive categorisation** — an organising scheme over "processed" data (by
+   domain, reason for non-use, source).
+5. **Harvester invocation** — v1 drives the harvester CLI (see §7).
+
+## 7. Decision: the harvester is driven via its CLI (v1)
+
+The harvester's first-class request entry point does not exist. Rather than
+design against a guess, v1 **wraps the existing CLI**: translate a handoff into
+generated config files and invoke the harvester, reusing the tested path
+(discovery, dedup, split integrity, provenance, export gate).
+
+**Promote later** — once the handoff schema here is settled and in use, a
+first-class `harvest --request request.json` entry point can be added to the
+harvester, and this layer can key verdicts to it directly.
+
+## 8. Invariants
+
+- **Mechanical failures are not negotiable.** Mis-licensed, split-leaking, or
+  unpinned data cannot be accepted here.
+- **Idempotency is exploitable.** Re-issuing the same request against the same
+  versions must not duplicate rows; retries are free.
+- **Every decision is attributable.** Accept / refine / reject records who or
+  what decided, and why.
+- **Effort is bounded.** Every loop has an attempt cap and a source-exhaustion
+  stop.
+
+## 9. Open questions
+
+1. **Canonical handoff schema** — this repo owns it (see
+   `docs/HARVEST_HANDOFF.md`); confirm the field set.
+2. **Where request state lives** — here, the harvester's DB, or both? The
+   harvester already holds per-request evidence; duplicating it wholesale would
+   create two sources of truth.
+3. **What "good enough" means numerically** per requirement (rows, coverage,
+   pass rate), and who sets it.
+4. **Archive re-admission** — how archived unused sets return, under what
+   identity.
+5. **Lessons-learned feedback** — does it inform future category selection, or
+   is it reference only?
+6. **Prose verification** — entirely here (a QAQC concern), or partly in the
+   harvester as mechanical format checks?
+
+## 10. Known constraints from the harvester's live runs
+
+Recorded so this layer plans around them rather than rediscovering them:
+
+- **Schema verdicts are not reproducible on borderline content** and are biased
+  by the dataset name (measured 2026-12-08). A single verdict on borderline data
+  is provisional; re-runs are not comparable. The QAQC protocol must allow for
+  this — e.g. tiered acceptance or repeated verdicts.
+- **The model is slow** (~35–60 s per schema call; the 31B emits reasoning).
+  The harvester's `--timeout` default of 60 s is too tight; use 600.
+- **Kaggle has no streaming API** — a pinned file downloads whole, so file size
+  is a real cost. Zenodo permits files up to 50 GB.
+- **Discovery is now metadata-aware** (opt-in filter), so a handoff can ask for
+  modality/size constraints rather than relying on query wording alone.

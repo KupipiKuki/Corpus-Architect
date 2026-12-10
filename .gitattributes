@@ -1,0 +1,27 @@
+# Line endings are BYTE-EXACT.
+#
+# Sabotage-proofing from the ops-repo lesson: git's Windows autocrlf default
+# rewrites LF to CRLF on checkout, which silently changes file bytes. Any
+# hashed artifact (schemas, evidence, generated configs) would then fail its
+# own verification after a fresh clone. Disable conversion everywhere.
+* -text
+
+# Keep the generated/large artifacts out of version control.
+attempts/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.lock
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
