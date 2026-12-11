@@ -225,27 +225,57 @@ No confidence figure exists anywhere in the chain today:
 | Harvester per-dataset counters | `records_saved`, `quarantined`, `duplicates_skipped`, `rows_scanned`, `status` | Not directly — evidence, not judgement |
 | Export gate | allowed / review / blocked | No |
 
-Three ways to give 75% a real meaning (not equivalent):
+**Direction (owner, 2026-12-10): the confidence measure is derived from criteria
+the project architect supplies with the requirement** — e.g. "a Python library
+with emphasis on certain coding tasks" — and those criteria likely require a
+**test suite**. §9c records what that implies.
 
-1. **Model-reported confidence** (`confidence: 0.0–1.0` added to the verdict).
-   Cheapest, but the harvester's own runs measured that schema verdicts are **not
-   reproducible on borderline content and are biased by the dataset name**
-   (§10). A self-reported score inherits that instability, so 0.75 would not mean
-   the same thing twice.
-2. **Computed from measurable evidence** — a composite over rows scanned →
-   records saved → quarantined, split integrity, licence certainty, duplicate
-   ratio. Deterministic and reproducible, but measures *data health*, not fitness
-   for the need.
-3. **Protocol-defined rubric** — the QAQC protocol declares checks passed ÷
-   checks attempted, weighted; 75% is that. Auditable, but the rubric is invented
-   per request until there is evidence to ground it.
+### 9c. Criteria and the test-suite gap (2026-12-10)
 
-**Recommendation:** use 2 or 3 as the passing measure, never 1 alone. A
-deterministic measure is the only kind that can be re-run and defended later —
-and since this layer's verdict is the permanent record, that matters.
+The project architect states acceptance criteria with the requirement. That is a
+better foundation than any of the three measures above, because criteria are
+*checkable* rather than self-reported. But it exposes a real gap:
 
-**Not blocking on the number:** 75% can stand as stated while the *measure* is
-decided; the gate simply cannot be implemented until it is.
+**The harvester carries `unit_tests` on every record and never executes them.**
+Verified: `normalize_row` populates `"unit_tests": tests` (`gh:2705`); the field is
+part of the record schema and is exported. The python verifier
+(`_freshness_python_ast`) checks only for **deprecated symbols** — nothing runs
+the tests.
+
+Where `unit_tests` does and does not participate, stated precisely (verified):
+
+| Use | Includes `unit_tests`? |
+|---|---|
+| Record schema / staging / export | **Yes** — carried verbatim |
+| Export-surface identity (`_record_surface_sha`, every field) | **Yes** |
+| Dedup content key (`_record_content_sha`, `full_code` only) | **No** |
+
+So two rows with identical code but different tests are treated as the **same
+content** for deduplication, yet distinguished at export. `unit_tests` is
+payload, not evidence — nothing scores it.
+
+Implication for the confidence gate: **criteria whose satisfaction requires
+executing tests cannot be scored today at either layer.**
+
+Two ways forward, and the choice matters:
+
+1. **Score criteria the harvester can already prove** — record health, split
+   integrity, licence certainty, duplicate ratio, schema acceptance. Deterministic
+   and available now, but it cannot express "emphasises certain coding tasks".
+2. **Make test execution a real verifier** — execute `unit_tests` against
+   `full_code` and use the pass rate as the measure. This is what would make a
+   project architect's criteria meaningful for code specialists, and `unit_tests`
+   is already carried end to end, so the data is there.
+
+A criterion like "emphasises certain coding tasks" additionally needs a
+**task-shape filter** — the harvester's opt-in discovery filter already carries
+`modals`/`tasks` and could be extended, but "coding tasks" is a semantic
+judgement, which per §3 belongs to this layer.
+
+**Recommendation:** treat the criteria as the acceptance definition (they are),
+and define the confidence as *fraction of declared criteria satisfied*. For code
+specialists that means option 2 is on the critical path — without executed tests,
+"confidence" would be a proxy for data health, not fitness.
 
 ## 10. Known constraints from the harvester's live runs
 
