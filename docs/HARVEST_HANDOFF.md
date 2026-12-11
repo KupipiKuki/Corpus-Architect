@@ -184,8 +184,10 @@ on whether data is good is stored against the request that produced it.**
 
 ## 7. Open points
 
-1. **State location** — does this layer store the record, or key it into the
-   harvester's state DB? Contract §9.2.
+1. **State location — RESOLVED (owner, 2026-12-10).** The attempt record lives
+   **here**. The harvester holds only a request tombstone (open request ids) and
+   forgets it once the Corpus Architect clears the work; it never stores the
+   ask, the protocol, the verdict, or the outcome. See `CONTRACT.md` §9a.
 2. **Request directory convention** — `attempts/<request>/attempt-<n>/` per
    attempt is assumed above; confirm, since it determines archive layout.
 3. **Numeric thresholds** — `acceptance` values are placeholders until the first

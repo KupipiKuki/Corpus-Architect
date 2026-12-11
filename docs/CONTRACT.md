@@ -154,10 +154,10 @@ harvester, and this layer can key verdicts to it directly.
 ## 9. Open questions
 
 1. **Canonical handoff schema** — this repo owns it (see
-   `docs/HARVEST_HANDOFF.md`); confirm the field set.
-2. **Where request state lives** — here, the harvester's DB, or both? The
-   harvester already holds per-request evidence; duplicating it wholesale would
-   create two sources of truth.
+   `docs/HARVEST_HANDOFF.md`); confirm the field set. **RESOLVED 2026-12-10:**
+   drafted and validated at `schemas/harvest_request.schema.json`.
+2. **Where request state lives** — **RESOLVED 2026-12-10 (owner): state lives
+   here, not in the harvester.** See §9a.
 3. **What "good enough" means numerically** per requirement (rows, coverage,
    pass rate), and who sets it.
 4. **Archive re-admission** — how archived unused sets return, under what
@@ -166,6 +166,40 @@ harvester, and this layer can key verdicts to it directly.
    is it reference only?
 6. **Prose verification** — entirely here (a QAQC concern), or partly in the
    harvester as mechanical format checks?
+
+### 9a. State ownership (decided 2026-12-10)
+
+**The harvester knows only that it received a request, and forgets it once the
+Corpus Architect clears the work** (accepted / removed / otherwise closed). All
+request state — the ask, the handoff, the QAQC protocol, the returned package,
+the verdict, the outcome — lives **here**.
+
+What that means concretely:
+
+| Concern | Owner | Lifetime |
+|---|---|---|
+| Request identity, intent, handoff | **Corpus Architect** | permanent |
+| QAQC protocol + verdict + outcome | **Corpus Architect** | permanent |
+| Returned package (manifest, staging, provenance) | **Corpus Architect** (referenced by path) | permanent |
+| "A request was received and is open" | **Harvester** | until cleared |
+| Per-dataset harvest status (for `needs_harvest`) | **Harvester** | permanent |
+
+**The subtlety, stated plainly:** the harvester's acquisition state is *not*
+request state and does not become it. `harvested_datasets` is keyed
+`(dataset_id, category)` and drives `needs_harvest` from `(sha, last_modified,
+status, next_eligible_at)` — it answers "should I attempt this dataset again?",
+never "was this approved?". Those are different questions with different
+lifetimes, and conflating them is what would create two sources of truth.
+
+So the harvester keeps a **request tombstone** (open request ids) and nothing
+else about the request; it cannot answer "why was this harvested" — nor should
+it. That answer is a Corpus Architect verdict.
+
+**Consequence to design for:** because the harvester forgets a cleared request,
+the Corpus Architect's record is the *only* durable link between a request and
+its data. Anything that must survive a request being cleared — approvals,
+re-admission candidates, the Historian's inputs — must be recorded here, not
+inferred from the harvester later.
 
 ## 10. Known constraints from the harvester's live runs
 
