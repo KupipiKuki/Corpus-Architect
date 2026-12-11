@@ -159,7 +159,9 @@ harvester, and this layer can key verdicts to it directly.
 2. **Where request state lives** — **RESOLVED 2026-12-10 (owner): state lives
    here, not in the harvester.** See §9a.
 3. **What "good enough" means numerically** per requirement (rows, coverage,
-   pass rate), and who sets it.
+   pass rate), and who sets it. **PARTLY RESOLVED 2026-12-10 (owner):** a
+   confidence gate of **≥ 75%** before passing a dataset to the primary
+   architect; see §9b. What "75%" measures remains open.
 4. **Archive re-admission** — how archived unused sets return, under what
    identity.
 5. **Lessons-learned feedback** — does it inform future category selection, or
@@ -200,6 +202,50 @@ the Corpus Architect's record is the *only* durable link between a request and
 its data. Anything that must survive a request being cleared — approvals,
 re-admission candidates, the Historian's inputs — must be recorded here, not
 inferred from the harvester later.
+
+### 9b. The confidence gate (decided 2026-12-10)
+
+**Owner rule:** the Corpus Architect passes a dataset to the **primary
+(project) architect** when it sees **confidence ≥ 75%**. The project architect
+then decides **submit** or **return for archival**.
+
+```
+Corpus Architect   confidence >= 75%   ->  pass to primary architect
+                                            ├─ submit -> corpus / approved
+                                            └─ return -> archival
+                   confidence <  75%   ->  below threshold: refine or request more
+```
+
+**What "75%" measures is still open**, and it governs whether the gate is real.
+No confidence figure exists anywhere in the chain today:
+
+| Source | What it offers | Can it yield 75%? |
+|---|---|---|
+| LLM schema verdict | `{accept: bool, reason: str}` — **binary, no score** | Not as-is |
+| Harvester per-dataset counters | `records_saved`, `quarantined`, `duplicates_skipped`, `rows_scanned`, `status` | Not directly — evidence, not judgement |
+| Export gate | allowed / review / blocked | No |
+
+Three ways to give 75% a real meaning (not equivalent):
+
+1. **Model-reported confidence** (`confidence: 0.0–1.0` added to the verdict).
+   Cheapest, but the harvester's own runs measured that schema verdicts are **not
+   reproducible on borderline content and are biased by the dataset name**
+   (§10). A self-reported score inherits that instability, so 0.75 would not mean
+   the same thing twice.
+2. **Computed from measurable evidence** — a composite over rows scanned →
+   records saved → quarantined, split integrity, licence certainty, duplicate
+   ratio. Deterministic and reproducible, but measures *data health*, not fitness
+   for the need.
+3. **Protocol-defined rubric** — the QAQC protocol declares checks passed ÷
+   checks attempted, weighted; 75% is that. Auditable, but the rubric is invented
+   per request until there is evidence to ground it.
+
+**Recommendation:** use 2 or 3 as the passing measure, never 1 alone. A
+deterministic measure is the only kind that can be re-run and defended later —
+and since this layer's verdict is the permanent record, that matters.
+
+**Not blocking on the number:** 75% can stand as stated while the *measure* is
+decided; the gate simply cannot be implemented until it is.
 
 ## 10. Known constraints from the harvester's live runs
 
