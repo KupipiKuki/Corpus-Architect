@@ -4,7 +4,7 @@
 boundaries are. It is the canonical description; the harvester's copy
 (`docs/INTERIM_TASK_ARCHITECT_CONTRACT.md`) is now historical and points here.
 
-Last revised: 2026-12-09.
+Last revised: 2026-12-11.
 
 ---
 
@@ -162,6 +162,9 @@ harvester, and this layer can key verdicts to it directly.
    pass rate), and who sets it. **PARTLY RESOLVED 2026-12-10 (owner):** a
    confidence gate of **≥ 75%** before passing a dataset to the primary
    architect; see §9b. What "75%" measures remains open.
+   **RESOLVED 2026-12-11 (owner):** confidence = the fraction of the project
+   architect's **declared criteria satisfied**, deterministic criteria first.
+   The decision is recorded in §9d.
 4. **Archive re-admission** — how archived unused sets return, under what
    identity.
 5. **Lessons-learned feedback** — does it inform future category selection, or
@@ -217,6 +220,11 @@ Corpus Architect   confidence >= 75%   ->  pass to primary architect
 ```
 
 **What "75%" measures is still open**, and it governs whether the gate is real.
+*(Superseded 2026-12-11 — resolved, see the decision below and §9d. This marker
+extends over the sentence that follows **and the table it introduces**: "No
+confidence figure exists anywhere in the chain today" was true as of
+2026-12-10; since CA-SCHEMA-1 the attempt record's verdict carries
+`confidence`. The table describes that superseded 2026-12-10 landscape.)*
 No confidence figure exists anywhere in the chain today:
 
 | Source | What it offers | Can it yield 75%? |
@@ -229,6 +237,11 @@ No confidence figure exists anywhere in the chain today:
 the project architect supplies with the requirement** — e.g. "a Python library
 with emphasis on certain coding tasks" — and those criteria likely require a
 **test suite**. §9c records what that implies.
+
+**Decision (owner, 2026-12-11): the gate now has its measure.** confidence =
+**fraction of the project architect's declared criteria satisfied**, with
+deterministic (manifest-derived) criteria evaluated first. Recorded in §9d;
+schemas and protocol updated under task CA-SCHEMA-1.
 
 ### 9c. Criteria and the test-suite gap (2026-12-10)
 
@@ -276,6 +289,46 @@ judgement, which per §3 belongs to this layer.
 and define the confidence as *fraction of declared criteria satisfied*. For code
 specialists that means option 2 is on the critical path — without executed tests,
 "confidence" would be a proxy for data health, not fitness.
+
+**Decision (owner, 2026-12-11): option 2 adopted.** Test execution becomes a
+real **harvester verifier** — deterministic, with **sandboxing as a design
+requirement** — queued as harvester task **EXEC-1**; it is not built in this
+repo. **Criteria selection and pass-rate interpretation stay with the Corpus
+Architect.** Until EXEC-1 lands, a `min_test_pass_rate` criterion is reported
+`satisfied: false` with evidence naming the unavailable verifier — it must never
+silently pass (`docs/HARVEST_HANDOFF.md` §4.1).
+
+### 9d. Owner decisions — confidence measure, test execution, verdict granularity (2026-12-11)
+
+Owner decisions of 2026-12-11, as recorded in the harvester's
+`qa_qc/cycle_log.md` ("OWNER DECISION — the two §8.1 blockers resolved").
+Implemented in the schemas under task CA-SCHEMA-1.
+
+1. **Confidence measure.** confidence = **fraction of the project architect's
+   declared criteria satisfied**; deterministic (manifest-derived) criteria
+   first. The owner's **≥ 0.75 gate** (§9b) stands: at confidence ≥ 0.75 the
+   Corpus Architect passes the dataset(s) to the primary architect — outcome
+   `pass-to-architect` — who decides **submit** or **return-for-archival**;
+   below, refine or request more. The gate is an owner rule, **not** a tunable:
+   there is no per-request threshold field.
+2. **Test-execution placement.** Executing `unit_tests` is a **harvester
+   verifier** (deterministic) with **sandboxing as a design requirement**
+   (queued as EXEC-1, §9c). Criteria selection and pass-rate interpretation
+   stay with the Corpus Architect.
+3. **Verdict granularity.** The verdict records **per-dataset approvals**
+   (`verdict.approved_datasets`), provider-qualified ids in the harvester's
+   `qualified_dataset_key` spelling: HF ids raw `org/name`, other providers
+   `<provider>:org/name`. This closes the Dataset Historian's "one cheap
+   step": approvals are read from the stored verdict, not re-derived from
+   harvester state (which, per §9a, cannot answer "was this approved?").
+
+Schema surface: `criteria` (required array, four closed check shapes) in
+`schemas/harvest_request.schema.json`; `confidence`, `criteria_results`,
+`approved_datasets` (required in the verdict), the `pass-to-architect` outcome,
+and the optional `architect_decision` in `schemas/attempt_record.schema.json`.
+The evaluation protocol and the cross-field rules JSON Schema cannot express
+are documented in `docs/HARVEST_HANDOFF.md` §4.1 and pinned by
+`tests/test_schemas.py`.
 
 ## 10. Known constraints from the harvester's live runs
 

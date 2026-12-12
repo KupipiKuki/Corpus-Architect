@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KupipiKuki/Corpus-Architect/schemas/attempt_record.schema.json",
+  "title": "Attempt record",
+  "description": "One recorded attempt: the handoff issued, how the harvester was invoked, what it returned, what was measured, and the verdict. This is the record that makes 'the decision on whether data is good is stored' true.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["request_id", "attempt", "handoff", "invocation", "package", "measured", "verdict", "outcome"],
+  "properties": {
+    "request_id": { "type": "string" },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "handoff": {
+      "type": "object",
+      "description": "The harvest request as issued (schemas/harvest_request.schema.json), verbatim."
+    },
+    "generated": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": { "type": "string" },
+        "kaggle_config": { "type": ["string", "null"] },
+        "discovery_config": { "type": ["string", "null"] }
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["argv", "exit_code"],
+      "properties": {
+        "argv": { "type": "array", "items": { "type": "string" } },
+        "exit_code": {
+          "type": "integer",
+          "description": "0 completed, 1 category failed, 2 run lock held (retry, not a verdict)."
+        },
+        "started": { "type": "string" },
+        "elapsed_s": { "type": "number" }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest"],
+      "properties": {
+        "manifest": { "type": "string" },
+        "staging_dir": { "type": ["string", "null"] },
+        "export_report": { "type": ["string", "null"] }
+      }
+    },
+    "measured": {
+      "type": "object",
+      "description": "Counters read from the harvester's manifest. Evidence, not judgement.",
+      "additionalProperties": true,
+      "properties": {
+        "new_rows": { "type": "integer", "minimum": 0 },
+        "dup_ratio": { "type": ["number", "null"] },
+        "providers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accepted", "decided_at"],
+      "properties": {
+        "accepted": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "protocol": { "type": "string", "description": "The QAQC protocol declared before harvesting." },
+        "decided_at": { "type": "string" }
+      }
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["accept", "refine", "request-more", "exhausted", "blocked"]
+    }
+  }
+}

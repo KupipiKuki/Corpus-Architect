@@ -1,0 +1,75 @@
+==============================================================================
+A. REQUEST NEGATIVES - evolved REJECTS? / base ACCEPTS? (evolution-sensitive)
+==============================================================================
+case                               evolved    base       anchor-ok  first evolved error
+missing_criteria                   REJECT     ACCEPT     True       required @ [] :: 'criteria' is a required property
+empty_criteria                     REJECT     reject     True       minItems @ ['criteria'] :: [] should be non-empty
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+unknown_check_type                 REJECT     reject     True       oneOf @ ['criteria', 0, 'check'] :: {'type': 'min_chat_rows', 'value': 200} is not valid under any of the given schemas
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+check_extra_key                    REJECT     reject     True       oneOf @ ['criteria', 0, 'check'] :: {'type': 'min_new_rows', 'value': 200, 'basis': 'manifest'} is not valid under any of the given schemas
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+check_missing_value                REJECT     reject     True       oneOf @ ['criteria', 0, 'check'] :: {'type': 'min_new_rows'} is not valid under any of the given schemas
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+min_new_rows_negative              REJECT     reject     True       oneOf @ ['criteria', 0, 'check'] :: {'type': 'min_new_rows', 'value': -3} is not valid under any of the given schemas
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+require_providers_empty            REJECT     reject     True       oneOf @ ['criteria', 2, 'check'] :: {'type': 'require_providers', 'providers': []} is not valid under any of the given schemas
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+malformed_criterion_id             REJECT     reject     True       pattern @ ['criteria', 0, 'id'] :: 'C-1' does not match '^C-[0-9]{2,}$'
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+two_query_search                   REJECT     reject     True       maxItems @ ['search'] :: ['python code', 'python exercises'] is too long
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+unknown_verifier                   REJECT     reject     True       enum @ ['shape', 'verifier'] :: 'python_exec' is not one of ['python_ast_exec', 'java_static', 'sympy_symbolic', 'factual_qa']
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+per_request_confidence_threshold   REJECT     reject     True       additionalProperties @ [] :: Additional properties are not allowed ('confidence_threshold' was unexpected)
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('confidence_threshold', 'criteria' were unexpected)
+
+==============================================================================
+B. RECORD NEGATIVES - evolved REJECTS? / base ACCEPTS? (evolution-sensitive)
+==============================================================================
+case                               evolved    base       anchor-ok  first evolved error
+confidence_below_zero              REJECT     reject     True       minimum @ ['verdict', 'confidence'] :: -0.01 is less than the minimum of 0
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+confidence_above_one               REJECT     reject     True       maximum @ ['verdict', 'confidence'] :: 1.01 is greater than the maximum of 1
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+missing_verdict_confidence         REJECT     reject     True       required @ ['verdict'] :: 'confidence' is a required property
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+missing_verdict_criteria_results   REJECT     reject     True       required @ ['verdict'] :: 'criteria_results' is a required property
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+missing_verdict_approved_datasets  REJECT     reject     True       required @ ['verdict'] :: 'approved_datasets' is a required property
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+empty_criteria_results             REJECT     reject     True       minItems @ ['verdict', 'criteria_results'] :: [] should be non-empty
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+criteria_results_extra_key         REJECT     reject     True       additionalProperties @ ['verdict', 'criteria_results', 0] :: Additional properties are not allowed ('score' was unexpected)
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+criteria_results_empty_evidence    REJECT     reject     True       minLength @ ['verdict', 'criteria_results', 0, 'evidence'] :: '' should be non-empty
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+criteria_results_non_boolean_satisfied REJECT     reject     True       type @ ['verdict', 'criteria_results', 0, 'satisfied'] :: 'yes' is not of type 'boolean'
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+unknown_outcome                    REJECT     reject     True       enum @ ['outcome'] :: 'escalate' is not one of ['accept', 'refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+malformed_approved_dataset_id      REJECT     reject     True       pattern @ ['verdict', 'approved_datasets', 0] :: 'nvidia python instruct' does not match '^([a-z0-9][a-z0-9-]*:)?[^/\\s]+/[^/\\s]+$'
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+unknown_architect_decision         REJECT     reject     True       enum @ ['architect_decision', 'decision'] :: 'merge' is not one of ['submit', 'return-for-archival']
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+architect_decision_extra_key       REJECT     reject     True       additionalProperties @ ['architect_decision'] :: Additional properties are not allowed ('signature' was unexpected)
+                                   base-error: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+
+==============================================================================
+C. FALSIFICATION both ways
+==============================================================================
+new valid REQUEST vs BASE request schema: additionalProperties @ [] :: Additional properties are not allowed ('criteria' was unexpected)
+new valid RECORD  vs BASE record  schema: additionalProperties @ [] :: Additional properties are not allowed ('architect_decision' was unexpected)
+new valid REQUEST vs EVOLVED request schema: ACCEPTED (BAD)
+new valid RECORD  vs EVOLVED record  schema: ACCEPTED (BAD)
+base-style RECORD vs EVOLVED record schema: required @ ['verdict'] :: 'confidence' is a required property
+base-style RECORD vs BASE record  schema: ACCEPTED (BAD)
+base-style REQUEST vs EVOLVED request schema: required @ [] :: 'criteria' is a required property
+base-style REQUEST vs BASE request  schema: ACCEPTED (BAD)
+
+==============================================================================
+D. SUMMARY
+==============================================================================
+request negatives failing to reject / anchor: NONE
+record  negatives failing to reject / anchor: NONE
+counts: request negatives = 11  record negatives = 13  total = 24

@@ -1,0 +1,4 @@
+$ C:\Users\jmc53\AppData\Local\Python\pythoncore-3.14-64\python.exe -c import json,jsonschema; [jsonschema.Draft202012Validator.check_schema(json.load(open(p,encoding='utf-8'))) for p in ['schemas/harvest_request.schema.json','schemas/attempt_record.schema.json']]; print('schemas compile')
+schemas compile
+
+exit=0

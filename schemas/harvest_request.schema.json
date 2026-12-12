@@ -5,7 +5,7 @@
   "description": "A request issued by the Corpus Architect to the Dataset Harvester. v1 is fulfilled by generating config files and invoking the harvester CLI; see docs/HARVEST_HANDOFF.md.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["request_id", "category", "intent", "shape", "search", "sources", "limits", "license", "acceptance", "workspace"],
+  "required": ["request_id", "category", "intent", "shape", "search", "sources", "limits", "license", "acceptance", "criteria", "workspace"],
   "properties": {
     "request_id": {
       "type": "string",
@@ -120,6 +120,73 @@
         "min_new_rows": { "type": "integer", "minimum": 0 },
         "max_dup_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
         "require_providers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The project architect's declared acceptance criteria (owner decision 2026-12-11). Confidence = fraction of these criteria satisfied; deterministic criteria first. The >= 0.75 gate is an owner rule, not a request field.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "description", "check"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^C-[0-9]{2,}$",
+            "description": "Stable criterion id, referenced by the verdict's criteria_results."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project architect's criterion, verbatim."
+          },
+          "check": {
+            "description": "Exactly one of the four closed deterministic check shapes.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "const": "min_new_rows" },
+                  "value": { "type": "integer", "minimum": 0 }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "const": "max_dup_ratio" },
+                  "value": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "providers"],
+                "properties": {
+                  "type": { "const": "require_providers" },
+                  "providers": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string" }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "const": "min_test_pass_rate" },
+                  "value": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "workspace": {

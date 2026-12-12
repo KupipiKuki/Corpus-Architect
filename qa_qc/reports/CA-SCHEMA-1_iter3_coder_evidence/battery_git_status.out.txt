@@ -1,0 +1,12 @@
+$ git status --porcelain
+ M docs/CONTRACT.md
+ M docs/HARVEST_HANDOFF.md
+ M schemas/attempt_record.schema.json
+ M schemas/harvest_request.schema.json
+?? .github/
+?? .gitignore
+?? pyproject.toml
+?? qa_qc/
+?? tests/
+
+exit=0

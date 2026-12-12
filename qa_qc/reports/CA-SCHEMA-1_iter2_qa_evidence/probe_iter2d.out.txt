@@ -1,0 +1,71 @@
+
+==============================================================================
+21. WHOLE-DOC SWEEP - every 'exhausted'/'blocked' occurrence in both docs
+==============================================================================
+  --- docs/HARVEST_HANDOFF.md
+    :201: confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+    :206: rule, `CONTRACT.md` §9b/§9d). `exhausted` and `blocked` are terminal routes
+    :228: exhausted/blocked terminal only there, when neither is viable;
+    :350: "outcome": "pass-to-architect",          // accept | refine | request-more | exhausted | blocked | pass-to-architect
+  --- docs/CONTRACT.md
+    :25: 6. repeat until met, exhausted, or the attempt cap is reached;
+    :94: source-exhausted (the harvester reports it plainly), or the attempt cap is hit.
+    :234: | Export gate | allowed / review / blocked | No |
+
+  every '0.75' / '>= 75%' gate statement in HARVEST_HANDOFF.md:
+    :179: ### 4.1 Criteria, confidence, and the 0.75 gate (owner rule, 2026-12-11)
+    :195: **Gate routing.** The owner's **≥ 0.75** gate is a rule, not a request field —
+    :199: confidence >= 0.75  ->  outcome "pass-to-architect"  ->  primary architect rules:
+    :201: confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+    :205: At confidence ≥ 0.75 the route to `pass-to-architect` is **unconditional** (owner
+    :207: **below the gate** — when confidence < 0.75 and neither refine nor request-more
+    :226: - **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`
+    :341: "confidence": 0.75,                                 // satisfied / declared (§4.1)
+    :354: "reason": "confidence 0.75 at the gate; sample review found exercise-style rows on target"
+    :375: project architect's declared requirement; the 0.75 confidence gate is an owner
+
+==============================================================================
+22. ISSUER-DEFECT REFLECTION - does any iteration-2 file characterise the defect?
+==============================================================================
+    docs/CONTRACT.md:66: mechanical failure.** This layer may only add *stricter* checks — it cannot
+    docs/CONTRACT.md:145: - **Mechanical failures are not negotiable.** Mis-licensed, split-leaking, or
+    tests/test_schemas.py:286: # Mirror of the boundary pin for the < branch (FAILURE 2): rule (d)'s
+    tests/test_schemas.py:295: # 4.1d (option B, owner ruling 2026-12-11): exhausted/blocked are terminal
+  (the architect recorded the issuer defect in handoffs/CA-SCHEMA-1_coder_handoff_iter2.md
+   section 3.1; the repo carries the corrected rule, not the defect history)
+
+==============================================================================
+23. test_gate_routes_records body IMMUTABLE since iteration 1
+==============================================================================
+  iteration-1 body == iteration-2 body: True
+   def test_gate_routes_records() -> None:
+       for record in _all_valid_records():
+           confidence = record["verdict"]["confidence"]
+           if confidence >= CONFIDENCE_GATE:
+               assert record["outcome"] == "pass-to-architect"  # rule (d)
+           else:
+               assert record["outcome"] in {"refine", "request-more", "exhausted", "blocked"}
+
+==============================================================================
+24. HARVESTER owner-decision log (read-only) still present
+==============================================================================
+  harvester status lines: 0
+  cycle_log.md OWNER DECISION entries: ["- **OWNER DECISION PENDING (auditor finding 3):** default allowlist `cc-by*` matches NC variants (cc-by-nc-4.0 passes default gate). Auditor recommendation: keep disclosed default only for non-commercial/research corpora; for commercial training use narrow to explicit `cc-by`, `cc-by-3.0`, `cc-by-4.0` (+`cc-by-sa*` if share-alike acceptable). One-line yaml edit. **Record owner's ratification/narrowing here BEFORE first live harvest.**", '  - **RESOLVED 2026-11-27 — OWNER DECISION: NARROW (exclude NC/ND).** Default allowlist to become explicit permissive CC patterns (`cc-by`, `cc-by-3.0`, `cc-by-4.0`, `cc-by-sa-*`) replacing blanket `cc-by*`; NC/ND variants must hit LICENSE_BLOCKED out of the box. Queued as a scoped micro-task through the cycle (coder→qaqc) immediately after R-9 lands; touches `DEFAULT_LICENSE_ALLOWLIST` + `categories.yaml` + composition tests. Precondition satisfied before any live harvest.', '## OWNER DECISION — the two §8.1 blockers resolved; next line queued — 2026-12-11']
+
+==============================================================================
+25. SCOPE COUNTS for the return block
+==============================================================================
+  modified tracked files: 4 -> [' M docs/CONTRACT.md', ' M docs/HARVEST_HANDOFF.md', ' M schemas/attempt_record.schema.json', ' M schemas/harvest_request.schema.json']
+  untracked files (all, incl. evidence): 171
+  untracked top-level dirs/files: ['.github', '.gitignore', 'pyproject.toml', 'qa_qc', 'tests']
+  of which MY OWN QAQC iteration-2 artefacts: 36
+  non-evidence untracked (task deliverables): ['.github/workflows/ci.yml', '.gitignore', 'pyproject.toml', 'tests/fixtures/valid_attempt_record.json', 'tests/fixtures/valid_attempt_record_below_gate.json', 'tests/fixtures/valid_request.json', 'tests/test_schemas.py']
+  HEAD = 4cf61b5
+  git diff --stat 966398a (handoff base):
+ docs/CONTRACT.md                            |  55 +++-
+ docs/HARVEST_HANDOFF.md                     | 214 ++++++++++++-
+ handoffs/CA-SCHEMA-1_coder_handoff_iter2.md | 157 +++++++++
+ handoffs/CA-SCHEMA-1_qaqc_handoff_iter2.md  | 481 ++++++++++++++++++++++++++++
+ schemas/attempt_record.schema.json          |  46 ++-
+ schemas/harvest_request.schema.json         |  69 +++-
+ 6 files changed, 1001 insertions(+), 21 deletions(-)

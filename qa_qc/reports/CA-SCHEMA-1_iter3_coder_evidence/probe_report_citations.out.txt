@@ -1,0 +1,37 @@
+$ python probe_report_citations.py
+report: CA-SCHEMA-1_iter3_coder.md 36797B CR=0 BOM=False endLF=True
+  OK   tests/test_schemas.py:160  def _gate_block() -> str:
+  OK   tests/test_schemas.py:191  return {name: _norm(" ".join(lines)) for name, lines in segments.items()}
+  OK   tests/test_schemas.py:300  def _accept_at_full_confidence(doc: dict) -> None:
+  OK   tests/test_schemas.py:306  doc["outcome"] = "accept"
+  OK   tests/test_schemas.py:415  def test_gate_routing_predicate_rejects_the_bypass_shapes() -> None:
+  OK   tests/test_schemas.py:446  # 4.1d (option B, architect adjudication of the owner rule, 2026-12-11):
+  OK   tests/test_schemas.py:514  def test_outcome_enum_has_retired_accept() -> None:
+  OK   tests/test_schemas.py:524  def test_handoff_doc_documents_the_outcome_enum() -> None:
+  OK   tests/test_schemas.py:538  def test_handoff_doc_gate_block_routes_the_gate() -> None:
+  OK   tests/test_schemas.py:554  def test_handoff_doc_rule_d_prose_states_the_one_rule() -> None:
+  OK   tests/test_schemas.py:565  def test_handoff_docs_carry_no_inverse_gate_route() -> None:
+  OK   tests/test_schemas.py:574  def test_accepted_equals_the_gate_judgement() -> None:
+  OK   tests/test_schemas.py:581  assert VALID_RECORD_BELOW_GATE["verdict"]["accepted"] is False
+  OK   tests/test_schemas.py:584  def test_submit_rules_name_at_least_one_approved_dataset() -> None:
+  OK   tests/test_schemas.py:597  def test_submit_with_no_approvals_fails_the_semantic_check() -> None:
+  OK   tests/test_schemas.py:609  assert _submit_rule_names_an_approved_dataset(returned) is True
+  OK   tests/test_schemas.py:612  def test_below_gate_fixture_exercises_the_acceptance_criteria_duality() ->
+  OK   docs/HARVEST_HANDOFF.md:209  `test_gate_routes_records` (the valid records) and
+  OK   docs/HARVEST_HANDOFF.md:214  **Outcome vocabulary.** The `outcome` enum is exactly
+  OK   docs/HARVEST_HANDOFF.md:216  (`schemas/attempt_record.schema.json`). *(Retired 2026-12-11, CA-SCHEMA-1
+  OK   docs/HARVEST_HANDOFF.md:226  Generic English "accept" in responsibility prose — `CONTRACT.md` §1 item 5
+  OK   docs/HARVEST_HANDOFF.md:227  §4.5 — is not this value.)*
+  OK   docs/HARVEST_HANDOFF.md:229  **The verdict triple.** `confidence`, `accepted` and `outcome` answer thre
+  OK   docs/HARVEST_HANDOFF.md:238  `test_accepted_equals_the_gate_judgement`.
+  OK   docs/HARVEST_HANDOFF.md:240  **Protocol rules.** JSON Schema cannot express the cross-field rules (a), 
+  OK   docs/HARVEST_HANDOFF.md:256  - **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`
+  OK   docs/HARVEST_HANDOFF.md:263  - **(f)** `architect_decision` (`submit` | `return-for-archival`) is recor
+  OK   docs/HARVEST_HANDOFF.md:265  ruling names **at least one** approved dataset — `approved_datasets: []` i
+  OK   docs/HARVEST_HANDOFF.md:268  `test_submit_rules_name_at_least_one_approved_dataset`.
+  OK   docs/HARVEST_HANDOFF.md:290  `tests/fixtures/valid_attempt_record_below_gate.json` (the below-gate case
+  OK   docs/HARVEST_HANDOFF.md:294  authoritative" (§4) is exercised on data, not assumed).
+  OK   docs/HARVEST_HANDOFF.md:387  "outcome": "pass-to-architect",          // refine | request-more | exhaus
+citation failures: 0
+
+exit=0

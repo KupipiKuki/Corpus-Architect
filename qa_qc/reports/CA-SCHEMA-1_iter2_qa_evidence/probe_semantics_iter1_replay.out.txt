@@ -1,0 +1,76 @@
+==============================================================================
+S1. doc extraction really reads the fenced block in the doc (not a copy)
+==============================================================================
+REQ heading '## 2. The request' found at char 829; jsonc block at 848; body chars=2393
+   block contains 'criteria': True
+REC heading '## 6. What this layer records per attempt' found at char 10783; jsonc block at 11330; body chars=4049
+   block contains 'criteria': True
+doc-extracted REQUEST == fixture REQUEST ? False
+doc-extracted RECORD  == fixture RECORD  ? False
+
+==============================================================================
+S2. rules (a)-(f) on both records
+==============================================================================
+--- FIXTURE valid_attempt_record.json
+  (a) declared ids {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} == reported {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} -> True
+  (b) confidence=0.75  satisfied/declared = 3/4 = 0.75 -> True
+  (c) C-04 min_test_pass_rate satisfied=False has_EXEC-1=True mentions_verifier=True
+        evidence: Test-execution verifier unavailable (harvester task EXEC-1 not built); criterion cannot be proven, reported unsatisfied - it never silently passes.
+  (d) confidence 0.75 >= 0.75 -> outcome='pass-to-architect' (expect pass-to-architect)
+  (e) approved_datasets=['nvidia/python-instruct', 'kaggle:some-org/py-drills'] bad_spelling=[]
+  (f) architect_decision={'decision': 'submit', 'decided_at': '2026-12-11T11:02:30Z', 'reason': 'Confidence 0.75 at the gate; sample review found exercise-style rows on target.'}
+--- DOC  HARVEST_HANDOFF.md section 6
+  (a) declared ids {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} == reported {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} -> True
+  (b) confidence=0.75  satisfied/declared = 3/4 = 0.75 -> True
+  (c) C-04 min_test_pass_rate satisfied=False has_EXEC-1=True mentions_verifier=True
+        evidence: test-execution verifier unavailable (EXEC-1 not built); never silently passes (§4.1c)
+  (d) confidence 0.75 >= 0.75 -> outcome='pass-to-architect' (expect pass-to-architect)
+  (e) approved_datasets=['nvidia/python-instruct'] bad_spelling=[]
+  (f) architect_decision={'decision': 'submit', 'decided_at': '2026-12-09T16:10:47Z', 'reason': 'confidence 0.75 at the gate; sample review found exercise-style rows on target'}
+
+==============================================================================
+S3. rule (d) branch coverage: which side of the gate do the records sit on?
+==============================================================================
+FIXTURE valid_attempt_record.json: confidence=0.75  >= gate? True  branch exercised = GE
+DOC  HARVEST_HANDOFF.md section 6: confidence=0.75  >= gate? True  branch exercised = GE
+=> the 'confidence < 0.75' branch of test_gate_routes_records is exercised by NO record.
+
+==============================================================================
+S4. does the doc's terminal-route override hold on the >= gate side?
+==============================================================================
+  DOC: confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+  DOC: rule, `CONTRACT.md` §9b/§9d). `exhausted` and `blocked` are terminal routes
+  DOC: exhausted/blocked terminal only there, when neither is viable;
+
+  Test assertion (tests/test_schemas.py:261-267):
+    if confidence >= 0.75: assert outcome == 'pass-to-architect'   # NO terminal-route exception
+    else: outcome in {refine, request-more, exhausted, blocked}
+
+  FIXTURE valid_attempt_record.json: outcome='exhausted' at confidence 0.75 -> schema accepts: True; test_gate_routes_records would: FAIL
+  DOC  HARVEST_HANDOFF.md section 6: outcome='exhausted' at confidence 0.75 -> schema accepts: True; test_gate_routes_records would: FAIL
+  => doc says exhausted/blocked are terminal 'regardless of confidence'; the >= gate branch
+     of the test has no terminal-route exception -> the two disagree for conf>=0.75 + exhausted/blocked.
+
+==============================================================================
+S5. fixture arithmetic
+==============================================================================
+  measured.new_rows = 312
+  measured.dup_ratio = 0.18
+  241 + 71 = 312  (claimed 'train_rows 241 + eval_rows 71 = 312') -> True
+  68 / (68 + 312) = 0.178947 -> rounds to 0.179  (claimed '= 0.179') -> True
+  3/4 = 0.75  (claimed confidence 0.75) -> True
+  criterion C-02 threshold max_dup_ratio = 0.5 ; 0.179 <= 0.5 -> True
+  criterion C-01 threshold min_new_rows = 200 ; 312 >= 200 -> True
+  C-03 require_providers = ['huggingface'] ; measured.providers = ['huggingface', 'kaggle'] -> True
+  satisfied count = 3 / 4
+  fixture confidence = 0.75
+
+==============================================================================
+S6. per-request threshold field anywhere in the schemas?
+==============================================================================
+  harvest_request: threshold-ish keys = NONE
+     'confidence_threshold' present: False
+  attempt_record: threshold-ish keys = NONE
+     'confidence_threshold' present: False
+  docs/CONTRACT.md: mentions of 'per-request threshold' = 1
+  docs/HARVEST_HANDOFF.md: mentions of 'per-request threshold' = 1

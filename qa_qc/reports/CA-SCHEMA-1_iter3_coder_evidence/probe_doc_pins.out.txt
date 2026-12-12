@@ -1,0 +1,92 @@
+$ python probe_doc_pins.py
+==============================================================================
+A. The extracted 4.1 gate-routing block (verbatim)
+==============================================================================
+  | confidence >= 0.75  ->  outcome "pass-to-architect"  ->  primary architect rules:
+  |                                                           submit | return-for-archival
+  | confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+  |                         as terminal routes when neither is viable
+  fenced blocks found in 4.1: 1
+
+B. Route segments after grouping (whitespace-normalised)
+  GE: confidence >= 0.75 -> outcome "pass-to-architect" -> primary architect rules: submit | return-for-archival
+  LT: confidence < 0.75 -> refine or request-more, with exhausted/blocked as terminal routes when neither is viable
+
+C. Route assertions
+  GE has pass-to-architect: True
+  GE has submit + return-for-archival: True
+  GE rivals absent: {'refine': False, 'request-more': False, 'exhausted': False, 'blocked': False, 'accept': False}
+  LT required routes: {'refine': True, 'request-more': True, 'exhausted': True, 'blocked': True}
+  LT has pass-to-architect: False
+
+==============================================================================
+D. Pinned prose fragments (RC2) - presence in docs/HARVEST_HANDOFF.md
+==============================================================================
+  [OK ] outcome-vocabulary line (derived from the schema enum): 1 hit(s)
+  [OK ] dated retirement note: 1 hit(s)
+  [OK ] rule (d) prose: unconditional route: 1 hit(s)
+  [OK ] rule (d) prose: terminal below the gate: 1 hit(s)
+  [OK ] rule (d) bullet: 1 hit(s)
+  [OK ] rule (d) bullet terminal: 1 hit(s)
+  [OK ] triple definition: judgement: 1 hit(s)
+  [OK ] triple definition: iff: 1 hit(s)
+  [OK ] triple definition: routing: 1 hit(s)
+  [OK ] triple pin name: 1 hit(s)
+  [OK ] submit coupling (rule f): 1 hit(s)
+  [OK ] submit coupling: [] coherence: 1 hit(s)
+  [OK ] submit coupling pin name: 1 hit(s)
+  [OK ] rule (d) pin names: 1 hit(s)
+
+==============================================================================
+E. Inverse-route phrases (RC2) - must be absent
+==============================================================================
+  'regardless of confidence': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+  'irrespective of confidence': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+  'independent of confidence': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+  'no matter the confidence': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+
+==============================================================================
+F. Retired-value sweep: every 'accept' occurrence in the two docs, classified
+==============================================================================
+  docs/HARVEST_HANDOFF.md:
+     :14: [PROSE] translates a handoff into the files the harvester already accepts and invokes
+     :54: [field/section name (acceptance)] "acceptance": {                           // -> attempt-level counter assertions (§4)
+     :60: [field/section name (acceptance)] "criteria": [                             // -> the requirement-level acceptance definition;
+     :157: [field/section name (acceptance)] ## 4. Acceptance → QAQC protocol
+     :159: [field/section name (acceptance)] `acceptance` in the request is a *machine-checkable* assertion set. The harvester
+     :172: [field/section name (acceptance)] **`acceptance` vs `criteria` (owner decision 2026-12-11).** `acceptance` stays
+     :175: [field/section name (acceptance)] *requirement-level acceptance definition* the project architect declares, and it
+     :217: [PROSE] iteration 3: the legacy `accept` value is removed. This layer has no CA-level
+     :218: [field/section name (acceptance)] final acceptance — at or above the gate the only legal outcome is
+     :219: [field/section name (acceptance)] `pass-to-architect`, and final acceptance is the primary architect's
+     :221: [PROSE] flat enum with no cross-field conditionals, so a retained `accept` would be legal
+     :223: [PROSE] by `test_outcome_enum_has_retired_accept`, this line by
+     :225: [PROSE] the rejected negatives `outcome_accept_retired` / `outcome_accept_at_full_confidence`.
+     :226: [PROSE] Generic English "accept" in responsibility prose — `CONTRACT.md` §1 item 5 and
+     :229: [verdict field (accepted)] **The verdict triple.** `confidence`, `accepted` and `outcome` answer three
+     :232: [verdict field (accepted)] `accepted` is this layer's **suitability judgement**: `true` if and only if
+     :234: [PROSE] package — this layer cannot accept what the harvester refused to export
+     :237: [PROSE] `accepted == (confidence >= 0.75)` on every well-formed record, pinned by
+     :238: [PROSE] `test_accepted_equals_the_gate_judgement`.
+     :291: [field/section name (acceptance)] confidence 0.5, outcome `refine`, §4.1d; its `acceptance` floors are deliberately
+     :292: [field/section name (acceptance)] looser than its `criteria` bars — the attempt clears `acceptance` at 150 rows but
+     :325: [field/section name (acceptance)] "acceptance": {
+     :374: [verdict field (accepted)] "accepted": true,
+     :387: [PROSE] "outcome": "pass-to-architect",          // refine | request-more | exhausted | blocked | pa
+     :410: [field/section name (acceptance)] 3. **Numeric thresholds** — `acceptance` values are placeholders until the first
+  docs/CONTRACT.md:
+     :21: [PROSE] 2. build a **harvest handoff** the Dataset Harvester accepts;
+     :24: [PROSE] 5. **audit** — accept, refine the category, or request more;
+     :67: [PROSE] accept data the harvester refused to export.
+     :78: [field/section name (acceptance)] acceptance expectation in terms the QAQC protocol can test.
+     :92: [PROSE] On the verdict: **accept**, **refine** (narrower query, different source, tighter
+     :146: [PROSE] unpinned data cannot be accepted here.
+     :149: [PROSE] - **Every decision is attributable.** Accept / refine / reject records who or
+     :178: [PROSE] Corpus Architect clears the work** (accepted / removed / otherwise closed). All
+     :232: [PROSE] | LLM schema verdict | `{accept: bool, reason: str}` — **binary, no score** | Not as-is |
+     :248: [field/section name (acceptance)] The project architect states acceptance criteria with the requirement. That is a
+     :276: [field/section name (acceptance)] integrity, licence certainty, duplicate ratio, schema acceptance. Deterministic
+     :288: [field/section name (acceptance)] **Recommendation:** treat the criteria as the acceptance definition (they are),
+     :340: [field/section name (acceptance)] this — e.g. tiered acceptance or repeated verdicts.
+
+exit=0

@@ -1,0 +1,23 @@
+exit=1
+$ python -m pytest tests -q --no-header -rf
+....................................................F......              [100%]
+================================== FAILURES ===================================
+_________________ test_handoff_doc_gate_block_routes_the_gate _________________
+
+    def test_handoff_doc_gate_block_routes_the_gate() -> None:
+        # RC2 (audit F2): extract the 4.1 gate-routing block and pin its route lines,
+        # tolerant of whitespace/re-wrapping but not of a changed route.
+        segments = _route_segments(_gate_block())
+        assert set(segments) == {"GE", "LT"}, segments
+        above = segments["GE"].lower()
+        below = segments["LT"].lower()
+>       assert "pass-to-architect" in above  # the only >= 0.75 route
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert 'pass-to-architect' in 'confidence >= 0.75 -> outcome "refine" -> primary architect rules: submit | return-for-archival'
+
+tests\test_schemas.py:545: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_schemas.py::test_handoff_doc_gate_block_routes_the_gate - a...
+1 failed, 58 passed in 0.62s
+
+

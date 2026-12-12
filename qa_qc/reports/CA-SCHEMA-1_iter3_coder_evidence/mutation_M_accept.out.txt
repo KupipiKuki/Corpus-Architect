@@ -1,0 +1,86 @@
+exit=1
+$ python -m pytest tests -q --no-header -rf
+...............................FF.................FF.......              [100%]
+================================== FAILURES ===================================
+_____________ test_record_negative_cases[outcome_accept_retired] ______________
+
+name = 'outcome_accept_retired'
+
+    @pytest.mark.parametrize("name", list(RECORD_NEGATIVES))
+    def test_record_negative_cases(name: str) -> None:
+        mutate, keyword, prefix = RECORD_NEGATIVES[name]
+        doc = copy.deepcopy(VALID_RECORD)
+        mutate(doc)
+>       _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
+
+tests\test_schemas.py:373: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+validator = Draft202012Validator(schema={'$id': 'https://gith...d.schema.json', '$schema': 'https://json...020-12/schema', 'additionalProperties': False, 'description': "One recorded...stored' true.", ...}, format_checker=None)
+doc = {'request_id': 'REQ-2026-12-11-001', 'attempt': 1, 'handoff': {'request_id': 'REQ-2026-12-11-001', 'category': 'python...2-11-001/attempt-1/kaggle_pins.yaml', 'discovery_config': 'attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml'}, ...}
+name = 'outcome_accept_retired', keyword = 'enum', prefix = ('outcome',)
+
+    def _assert_rejected(validator: Draft202012Validator, doc: dict, name: str, keyword: str, prefix: tuple) -> None:
+        errors = list(validator.iter_errors(doc))
+>       assert errors, f"{name}: the schema accepted a document it must reject"
+E       AssertionError: outcome_accept_retired: the schema accepted a document it must reject
+E       assert []
+
+tests\test_schemas.py:351: AssertionError
+________ test_record_negative_cases[outcome_accept_at_full_confidence] ________
+
+name = 'outcome_accept_at_full_confidence'
+
+    @pytest.mark.parametrize("name", list(RECORD_NEGATIVES))
+    def test_record_negative_cases(name: str) -> None:
+        mutate, keyword, prefix = RECORD_NEGATIVES[name]
+        doc = copy.deepcopy(VALID_RECORD)
+        mutate(doc)
+>       _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
+
+tests\test_schemas.py:373: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+validator = Draft202012Validator(schema={'$id': 'https://gith...d.schema.json', '$schema': 'https://json...020-12/schema', 'additionalProperties': False, 'description': "One recorded...stored' true.", ...}, format_checker=None)
+doc = {'request_id': 'REQ-2026-12-11-001', 'attempt': 1, 'handoff': {'request_id': 'REQ-2026-12-11-001', 'category': 'python...2-11-001/attempt-1/kaggle_pins.yaml', 'discovery_config': 'attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml'}, ...}
+name = 'outcome_accept_at_full_confidence', keyword = 'enum'
+prefix = ('outcome',)
+
+    def _assert_rejected(validator: Draft202012Validator, doc: dict, name: str, keyword: str, prefix: tuple) -> None:
+        errors = list(validator.iter_errors(doc))
+>       assert errors, f"{name}: the schema accepted a document it must reject"
+E       AssertionError: outcome_accept_at_full_confidence: the schema accepted a document it must reject
+E       assert []
+
+tests\test_schemas.py:351: AssertionError
+____________________ test_outcome_enum_has_retired_accept _____________________
+
+    def test_outcome_enum_has_retired_accept() -> None:
+        # RC1: pin the SCHEMA enum itself (the iteration-2 RC3/M8 lesson). A retained
+        # `accept` is legal at any confidence - the gate bypass the auditor proved -
+        # so re-adding it must fail this suite, not only the outcome_accept_* negatives.
+        enum = ATTEMPT_SCHEMA["properties"]["outcome"]["enum"]
+>       assert "accept" not in enum
+E       AssertionError: assert 'accept' not in ['accept', 'refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+
+tests\test_schemas.py:519: AssertionError
+_________________ test_handoff_doc_documents_the_outcome_enum _________________
+
+    def test_handoff_doc_documents_the_outcome_enum() -> None:
+        # RC1: 4.1 documents the vocabulary and the dated retirement, and the documented
+        # list is compared against the schema enum (not a literal), so prose and schema
+        # cannot drift apart silently in either direction.
+        doc = _norm(HANDOFF_DOC.read_text(encoding="utf-8"))
+        enum = ATTEMPT_SCHEMA["properties"]["outcome"]["enum"]
+>       assert f"The `outcome` enum is exactly `{' | '.join(enum)}`" in doc
+E       AssertionError: assert 'The `outcome` enum is exactly `accept | refine | request-more | exhausted | blocked | pass-to-architect`' in '# Harvest handoff — the interface to the Dataset Harvester **Status:** design, v1 (CLI wrapper). This is the contract...eclared requirement; the 0.75 confidence gate is an owner rule (`CONTRACT.md` §9b/§9d), not a tunable request field.)*'
+
+tests\test_schemas.py:530: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_schemas.py::test_record_negative_cases[outcome_accept_retired]
+FAILED tests/test_schemas.py::test_record_negative_cases[outcome_accept_at_full_confidence]
+FAILED tests/test_schemas.py::test_outcome_enum_has_retired_accept - Assertio...
+FAILED tests/test_schemas.py::test_handoff_doc_documents_the_outcome_enum - A...
+4 failed, 55 passed in 0.64s
+
+

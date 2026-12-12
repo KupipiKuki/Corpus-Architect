@@ -1,0 +1,264 @@
+
+==============================================================================
+7. FENCES - sha256 of the 9 fenced files vs the ITERATION-1 state
+==============================================================================
+  iteration-1 pristine copies come from qa_qc/reports/CA-SCHEMA-1_iter1_evidence/mutation_sandbox/
+  M1 mutated ONLY schemas/harvest_request.schema.json -> M1's other copies are pristine;
+  M2 mutated ONLY tests/fixtures/valid_attempt_record.json -> M2's request schema copy is pristine.
+  schemas/attempt_record.schema.json           iter1=ce6c513940f0c52c now=ce6c513940f0c52c  IDENTICAL to iter1
+  schemas/harvest_request.schema.json          iter1=075f28e74a97603d now=075f28e74a97603d  IDENTICAL to iter1
+  pyproject.toml                               iter1=0a8a1681b1141d66 now=0a8a1681b1141d66  IDENTICAL to iter1
+  tests/fixtures/valid_attempt_record.json     iter1=99983df65260e0da now=99983df65260e0da  IDENTICAL to iter1
+  tests/fixtures/valid_request.json            iter1=e1b94110d43a6dfb now=e1b94110d43a6dfb  IDENTICAL to iter1
+  tests/test_schemas.py                        iter1=7220d3e351aba77a now=028489e83831ab51  CHANGED vs iter1
+  docs/CONTRACT.md                             iter1=fda387587280746b now=92b76a315d160098  CHANGED vs iter1
+  docs/HARVEST_HANDOFF.md                      iter1=f4f7f9c5f089a140 now=ef60a65df662da64  CHANGED vs iter1
+
+  .github/workflows/ci.yml  size=416 (iter-1 QAQC report recorded 416 bytes)  sha256=b4f73330e06271f1b2b33da312d295b22d01550828a5c2503c94932d089caa85
+  (no iteration-1 sandbox copy of ci.yml exists; mtime evidence in section 7b)
+
+  README.md / LICENSE / .gitattributes vs base b8f8474:
+    git diff --stat b8f8474 -- README.md LICENSE .gitattributes -> ''  (empty = clean)
+    README.md        base_sha256=7b9aed8fa23d8a6f cur_sha256=7b9aed8fa23d8a6f identical=True
+    LICENSE          base_sha256=1eb85fc97224598d cur_sha256=1eb85fc97224598d identical=True
+    .gitattributes   base_sha256=0a84e88e3b9f7698 cur_sha256=0a84e88e3b9f7698 identical=True
+
+==============================================================================
+7b. ITERATION-1 EVIDENCE untouched (sha256 + mtime of every iter-1 artefact)
+==============================================================================
+  files under iter1_evidence + the two iter-1 reports: 121
+  newest mtime among them: 2026-12-11T19:41:53
+  aggregate sha256 of the sorted (path, sha256) list: 350fa1ee7cffd043b900a2fe3bd315457a82fadef57201d27dc220194d866291
+
+  iteration-2 artefact mtimes (for comparison):
+    2026-12-11T19:46:54  docs/HARVEST_HANDOFF.md
+    2026-12-11T19:46:59  docs/CONTRACT.md
+    2026-12-11T19:47:34  tests/test_schemas.py
+    2026-12-11T19:47:15  tests/fixtures/valid_attempt_record_below_gate.json
+    2026-12-11T19:47:37  .gitignore
+    2026-12-11T19:50:50  qa_qc/reports/CA-SCHEMA-1_iter2_coder.md
+    2026-12-11T19:48:12  qa_qc/reports/CA-SCHEMA-1_iter2_evidence/probe_mutations.py
+    2026-12-11T19:48:57  qa_qc/reports/CA-SCHEMA-1_iter2_evidence/probe_mutations.out.txt
+
+==============================================================================
+8. EOL / byte scan of every iteration-2 new-or-modified file
+==============================================================================
+  docs/HARVEST_HANDOFF.md                                      16634 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  docs/CONTRACT.md                                             17283 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  tests/test_schemas.py                                        14726 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  tests/fixtures/valid_attempt_record_below_gate.json           4304 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  .gitignore                                                      46 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  qa_qc/reports/CA-SCHEMA-1_iter2_coder.md                     18655 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  qa_qc/reports/CA-SCHEMA-1_iter2_evidence/probe_mutations.py    2473 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+  qa_qc/reports/CA-SCHEMA-1_iter2_evidence/probe_mutations.out.txt    4542 bytes  CR=0  utf8=ok  BOM=no  LF-end=yes
+
+==============================================================================
+9. RC5 - .gitignore content
+==============================================================================
+  bytes=46  CR=0
+    |__pycache__/|
+    |*.pyc|
+    |.pytest_cache/|
+    |*.egg-info/|
+  exact line '__pycache__/' present: True
+  exact line '*.pyc' present: True
+  exact line '.pytest_cache/' present: True
+  exact line '*.egg-info/' present: True
+
+==============================================================================
+10. NO EXISTING TEST WEAKENED - diff of tests/test_schemas.py vs the iteration-1 copy
+==============================================================================
+  --- iter1/tests/test_schemas.py
+  +++ iter2/tests/test_schemas.py
+  @@ -50,4 +50,5 @@
+   VALID_REQUEST = _load(FIXTURE_DIR / "valid_request.json")
+   VALID_RECORD = _load(FIXTURE_DIR / "valid_attempt_record.json")
+  +VALID_RECORD_BELOW_GATE = _load(FIXTURE_DIR / "valid_attempt_record_below_gate.json")
+   
+   REQUEST_VALIDATOR = Draft202012Validator(REQUEST_SCHEMA)
+  @@ -96,5 +97,5 @@
+   
+   def _all_valid_records() -> list[dict]:
+  -    return [VALID_RECORD, _doc_example(RECORD_HEADING)]
+  +    return [VALID_RECORD, VALID_RECORD_BELOW_GATE, _doc_example(RECORD_HEADING)]
+   
+   
+  @@ -113,4 +114,12 @@
+   def test_valid_record_fixture_validates() -> None:
+       RECORD_VALIDATOR.validate(VALID_RECORD)
+  +
+  +
+  +def test_below_gate_record_fixture_validates() -> None:
+  +    RECORD_VALIDATOR.validate(VALID_RECORD_BELOW_GATE)
+  +
+  +
+  +def test_below_gate_record_embeds_a_valid_request() -> None:
+  +    REQUEST_VALIDATOR.validate(VALID_RECORD_BELOW_GATE["handoff"])
+   
+   
+  @@ -274,4 +283,24 @@
+   
+   
+  +def test_below_gate_record_sits_below_the_gate() -> None:
+  +    # Mirror of the boundary pin for the < branch (FAILURE 2): rule (d)'s
+  +    # below-gate direction is exercised on real data, not a dead branch.
+  +    confidence = VALID_RECORD_BELOW_GATE["verdict"]["confidence"]
+  +    assert confidence < CONFIDENCE_GATE
+  +    assert confidence == pytest.approx(2 / 4)
+  +    assert VALID_RECORD_BELOW_GATE["outcome"] == "refine"
+  +
+  +
+  +def test_below_gate_terminal_routes_are_legal() -> None:
+  +    # 4.1d (option B, owner ruling 2026-12-11): exhausted/blocked are terminal
+  +    # routes only BELOW the gate. At/above it the pass-to-architect route is
+  +    # unconditional - see test_gate_routes_records, which has no exception there.
+  +    for outcome in ("exhausted", "blocked"):
+  +        record = copy.deepcopy(VALID_RECORD_BELOW_GATE)
+  +        record["outcome"] = outcome
+  +        RECORD_VALIDATOR.validate(record)
+  +        assert record["verdict"]["confidence"] < CONFIDENCE_GATE
+  +
+  +
+   def test_approved_datasets_use_qualified_key_spelling() -> None:
+       for record in _all_valid_records():
+  @@ -295,4 +324,26 @@
+   
+   
+  +def test_architect_decision_enum_is_owner_vocabulary() -> None:
+  +    # RC3 / iter-1 M8: pin the schema enum ITSELF, not a hard-coded set —
+  +    # narrowing it to ["submit"] must fail this suite.
+  +    enum = ATTEMPT_SCHEMA["properties"]["architect_decision"]["properties"]["decision"]["enum"]
+  +    assert set(enum) == {"submit", "return-for-archival"}
+  +
+  +
+  +def test_return_for_archival_variant_validates() -> None:
+  +    # RC3: exercise the second ruling. return-for-archival is a legal
+  +    # architect_decision on a pass-to-architect record (4.1f); the second
+  +    # variant is validated through the schema, so M8-class enum narrowing fails.
+  +    record = copy.deepcopy(VALID_RECORD)
+  +    record["architect_decision"] = {
+  +        "decision": "return-for-archival",
+  +        "decided_at": "2026-12-11T12:40:05Z",
+  +        "reason": "Sample review found off-target rows; returned for archival.",
+  +    }
+  +    RECORD_VALIDATOR.validate(record)
+  +    assert record["architect_decision"]["decision"] == "return-for-archival"
+  +    assert record["outcome"] == "pass-to-architect"
+  +
+  +
+   def test_criteria_ids_unique() -> None:
+       ids = [c["id"] for c in VALID_REQUEST["criteria"]]
+
+  iteration-1 test functions: 19
+  iteration-2 test functions: 25
+  removed: NONE
+  added  : ['test_below_gate_record_fixture_validates', 'test_below_gate_record_embeds_a_valid_request', 'test_below_gate_record_sits_below_the_gate', 'test_below_gate_terminal_routes_are_legal', 'test_architect_decision_enum_is_owner_vocabulary', 'test_return_for_archival_variant_validates']
+  skip/xfail markers: NONE
+  except-swallow: NONE
+  tests/ present at base b8f8474: False
+
+==============================================================================
+11. ITERATION-2 DOC DIFF - docs/HARVEST_HANDOFF.md vs the iteration-1 copy
+==============================================================================
+  --- iter1/docs/HARVEST_HANDOFF.md
+  +++ iter2/docs/HARVEST_HANDOFF.md
+  @@ -199,11 +199,19 @@
+   confidence >= 0.75  ->  outcome "pass-to-architect"  ->  primary architect rules:
+                                                             submit | return-for-archival
+  -confidence <  0.75  ->  refine or request-more
+  -```
+  -
+  -`exhausted` and `blocked` remain terminal routes regardless of confidence.
+  +confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+  +                        as terminal routes when neither is viable
+  +```
+  +
+  +At confidence ≥ 0.75 the route to `pass-to-architect` is **unconditional** (owner
+  +rule, `CONTRACT.md` §9b/§9d). `exhausted` and `blocked` are terminal routes
+  +**below the gate** — when confidence < 0.75 and neither refine nor request-more
+  +is viable. This is the one rule (d), stated here and pinned by
+  +`test_gate_routes_records` in `tests/test_schemas.py`.
+   
+   **Protocol rules.** JSON Schema cannot express the cross-field rules (a), (b),
+  -(e); they are protocol, pinned by the semantic tests in `tests/test_schemas.py`
+  +(d), (e) — nor the (f) precondition that `architect_decision` follows a
+  +pass-to-architect verdict; only (f)'s `submit` | `return-for-archival`
+  +vocabulary is schema-expressed, via the `architect_decision.decision` enum.
+  +The rest are protocol, pinned by the semantic tests in `tests/test_schemas.py`
+   where testable:
+   
+  @@ -216,6 +224,7 @@
+     reported `satisfied: false` with evidence naming the unavailable verifier.
+     It must **never silently pass**;
+  -- **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`; below,
+  -  refine/request-more (exhausted/blocked stay terminal);
+  +- **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`
+  +  unconditionally; below the gate, refine or request-more — with
+  +  exhausted/blocked terminal only there, when neither is viable;
+   - **(e)** `verdict.approved_datasets` may only name datasets **from the returned
+     package** that the verdict approves, spelled exactly as the harvester's
+  @@ -242,6 +251,9 @@
+   The example below is complete (no placeholders) so it can be machine-checked:
+   `tests/test_schemas.py` extracts both fenced examples and validates them against
+  -`schemas/*.schema.json`. A machine-readable mirror lives in
+  -`tests/fixtures/valid_attempt_record.json`.
+  +`schemas/*.schema.json`. Machine-readable companion fixtures live in
+  +`tests/fixtures/valid_attempt_record.json` — a sibling variant of this example
+  +(different request, package and timestamps, not a byte-for-byte mirror) — and
+  +`tests/fixtures/valid_attempt_record_below_gate.json` (the below-gate case:
+  +confidence 0.5, outcome `refine`, §4.1d).
+   
+   ```jsonc
+
+==============================================================================
+11b. ITERATION-2 DOC DIFF - docs/CONTRACT.md vs the iteration-1 copy
+==============================================================================
+  --- iter1/docs/CONTRACT.md
+  +++ iter2/docs/CONTRACT.md
+  @@ -221,5 +221,9 @@
+   
+   **What "75%" measures is still open**, and it governs whether the gate is real.
+  -*(Superseded 2026-12-11 — resolved, see the decision below and §9d.)*
+  +*(Superseded 2026-12-11 — resolved, see the decision below and §9d. This marker
+  +extends over the sentence that follows **and the table it introduces**: "No
+  +confidence figure exists anywhere in the chain today" was true as of
+  +2026-12-10; since CA-SCHEMA-1 the attempt record's verdict carries
+  +`confidence`. The table describes that superseded 2026-12-10 landscape.)*
+   No confidence figure exists anywhere in the chain today:
+   
+
+==============================================================================
+12. SCOPE - git status --porcelain (task files only) and diff --stat
+==============================================================================
+  modified (tracked):
+     M docs/CONTRACT.md
+     M docs/HARVEST_HANDOFF.md
+     M schemas/attempt_record.schema.json
+     M schemas/harvest_request.schema.json
+  untracked top-level entries:
+    .github
+    .gitignore
+    pyproject.toml
+    qa_qc
+    tests
+
+  git diff --stat 966398a:
+ docs/CONTRACT.md                            |  55 +++-
+ docs/HARVEST_HANDOFF.md                     | 214 ++++++++++++-
+ handoffs/CA-SCHEMA-1_coder_handoff_iter2.md | 157 +++++++++
+ handoffs/CA-SCHEMA-1_qaqc_handoff_iter2.md  | 481 ++++++++++++++++++++++++++++
+ schemas/attempt_record.schema.json          |  46 ++-
+ schemas/harvest_request.schema.json         |  69 +++-
+ 6 files changed, 1001 insertions(+), 21 deletions(-)
+
+  git log --oneline -3 (no coder commit expected):
+4cf61b5 handoff: issue CA-SCHEMA-1 QAQC iteration 2 (prior FAIL items verbatim, architect mutation re-runs recorded)
+dd572b5 handoff: issue CA-SCHEMA-1 iteration 2 (QAQC FAIL: rule-d doc/pin conflict + dead below-gate branch; architect ruling B, promoted flags RC3-RC5)
+966398a handoff: issue CA-SCHEMA-1 QAQC gate (iter1, coder report verbatim, deviation adjudications recorded)
+
+==============================================================================
+13. HARVESTER REPO untouched (read-only)
+==============================================================================
+  git status --porcelain lines: 0
+  output: ''
+  harvester HEAD: 4342841

@@ -59,17 +59,57 @@
     "verdict": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["accepted", "decided_at"],
+      "required": ["accepted", "decided_at", "confidence", "criteria_results", "approved_datasets"],
       "properties": {
         "accepted": { "type": "boolean" },
         "reason": { "type": "string" },
         "protocol": { "type": "string", "description": "The QAQC protocol declared before harvesting." },
-        "decided_at": { "type": "string" }
+        "decided_at": { "type": "string" },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Fraction of the handoff's declared criteria satisfied (owner decision 2026-12-11). The >= 0.75 gate routes to outcome pass-to-architect; the gate is an owner rule, not a tunable."
+        },
+        "criteria_results": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per declared criterion. Protocol rule (not schema-expressible): covers every handoff criteria.id exactly once; a min_test_pass_rate criterion is satisfied:false with verifier-unavailable evidence until EXEC-1 lands. See docs/HARVEST_HANDOFF.md section 4.1.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["criterion_id", "satisfied", "evidence"],
+            "properties": {
+              "criterion_id": { "type": "string" },
+              "satisfied": { "type": "boolean" },
+              "evidence": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "approved_datasets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9][a-z0-9-]*:)?[^/\\s]+/[^/\\s]+$"
+          },
+          "description": "Per-dataset approvals (owner decision 2026-12-11), spelled as the harvester's qualified_dataset_key: HF ids raw org/name, other providers <provider>:org/name. Empty array allowed; may only name datasets from the returned package."
+        }
       }
     },
     "outcome": {
       "type": "string",
-      "enum": ["accept", "refine", "request-more", "exhausted", "blocked"]
+      "enum": ["refine", "request-more", "exhausted", "blocked", "pass-to-architect"]
+    },
+    "architect_decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "decided_at"],
+      "description": "Optional. Recorded when the primary (project) architect rules on a pass-to-architect verdict (owner decision 2026-12-11).",
+      "properties": {
+        "decision": { "type": "string", "enum": ["submit", "return-for-archival"] },
+        "decided_at": { "type": "string" },
+        "reason": { "type": "string" }
+      }
     }
   }
 }

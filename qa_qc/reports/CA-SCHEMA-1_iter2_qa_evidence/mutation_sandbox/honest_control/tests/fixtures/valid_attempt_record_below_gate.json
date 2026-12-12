@@ -1,0 +1,127 @@
+{
+  "request_id": "REQ-2026-12-11-002",
+  "attempt": 1,
+  "handoff": {
+    "request_id": "REQ-2026-12-11-002",
+    "category": "python-unittest-corpus",
+    "intent": "Python exercise corpora that carry runnable unit tests, for the code specialist cluster.",
+    "shape": {
+      "modality": "code",
+      "seq_len": 320,
+      "verifier": "python_ast_exec"
+    },
+    "search": ["python unittest exercises"],
+    "sources": {
+      "huggingface": true,
+      "kaggle_pins": [
+        { "dataset": "some-org/py-drills", "version": 3, "file": "data/train.jsonl", "license": "cc0-1.0" }
+      ],
+      "discovery": {
+        "python-unittest-corpus": {
+          "modals": ["code"],
+          "tasks": ["text2code"],
+          "min_size": "10KB",
+          "exclude_variants": true
+        }
+      }
+    },
+    "limits": {
+      "top_k": 20,
+      "max_samples_per_dataset": 500,
+      "timeout_seconds": 600,
+      "workers": 1
+    },
+    "license": {
+      "allowlist": ["mit", "apache-2.0", "bsd-*", "cc-by-*", "cc0-*"],
+      "missing_policy": "allow"
+    },
+    "acceptance": {
+      "min_new_rows": 250,
+      "max_dup_ratio": 0.5,
+      "require_providers": ["huggingface", "kaggle"]
+    },
+    "criteria": [
+      {
+        "id": "C-01",
+        "description": "The package adds at least 250 new rows.",
+        "check": { "type": "min_new_rows", "value": 250 }
+      },
+      {
+        "id": "C-02",
+        "description": "Duplicate ratio stays at or below 0.5.",
+        "check": { "type": "max_dup_ratio", "value": 0.5 }
+      },
+      {
+        "id": "C-03",
+        "description": "Hugging Face and Kaggle must both be among the providers.",
+        "check": { "type": "require_providers", "providers": ["huggingface", "kaggle"] }
+      },
+      {
+        "id": "C-04",
+        "description": "At least 90% of carried unit tests pass when executed.",
+        "check": { "type": "min_test_pass_rate", "value": 0.9 }
+      }
+    ],
+    "workspace": {
+      "request_dir": "attempts/REQ-2026-12-11-002/attempt-1"
+    }
+  },
+  "generated": {
+    "config": "attempts/REQ-2026-12-11-002/attempt-1/categories.yaml",
+    "kaggle_config": "attempts/REQ-2026-12-11-002/attempt-1/kaggle_pins.yaml",
+    "discovery_config": "attempts/REQ-2026-12-11-002/attempt-1/discovery.yaml"
+  },
+  "invocation": {
+    "argv": [
+      "python", "gemma_dataset_harvester.py",
+      "--config", "attempts/REQ-2026-12-11-002/attempt-1/categories.yaml",
+      "--category", "python-unittest-corpus",
+      "--timeout", "600",
+      "--workers", "1"
+    ],
+    "exit_code": 0,
+    "started": "2026-12-11T13:22:18Z",
+    "elapsed_s": 187.4
+  },
+  "package": {
+    "manifest": "attempts/REQ-2026-12-11-002/attempt-1/harvested_datasets/harvest_manifest.json",
+    "staging_dir": "attempts/REQ-2026-12-11-002/attempt-1/harvested_datasets/staging",
+    "export_report": "attempts/REQ-2026-12-11-002/attempt-1/harvested_datasets/export_report.json"
+  },
+  "measured": {
+    "new_rows": 143,
+    "dup_ratio": 0.227,
+    "providers": ["huggingface", "kaggle"]
+  },
+  "verdict": {
+    "accepted": false,
+    "reason": "2 of 4 declared criteria satisfied (C-02, C-03); C-01 misses the row floor and C-04 cannot be proven until EXEC-1 lands. Confidence 0.5 is below the 0.75 gate, routed to refine (HARVEST_HANDOFF.md 4.1d).",
+    "protocol": "attempts/REQ-2026-12-11-002/attempt-1/qaqc_protocol.md",
+    "decided_at": "2026-12-11T13:41:26Z",
+    "confidence": 0.5,
+    "criteria_results": [
+      {
+        "criterion_id": "C-01",
+        "satisfied": false,
+        "evidence": "Manifest counters: train_rows 112 + eval_rows 31 = 143 new rows < 250."
+      },
+      {
+        "criterion_id": "C-02",
+        "satisfied": true,
+        "evidence": "Manifest counters: duplicates_skipped 42 / (42 + 143) = 0.227 <= 0.5."
+      },
+      {
+        "criterion_id": "C-03",
+        "satisfied": true,
+        "evidence": "Provenance sidecars: providers huggingface and kaggle both present."
+      },
+      {
+        "criterion_id": "C-04",
+        "satisfied": false,
+        "evidence": "Test-execution verifier unavailable (harvester task EXEC-1 not built); criterion cannot be proven, reported unsatisfied - it never silently passes."
+      }
+    ],
+    "approved_datasets": ["kaggle:some-org/py-drills"]
+  },
+  "outcome": "refine"
+}

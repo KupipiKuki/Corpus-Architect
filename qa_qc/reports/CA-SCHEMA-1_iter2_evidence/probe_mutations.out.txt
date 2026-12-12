@@ -1,0 +1,85 @@
+VARIANT honest_control: exit=0
+...............................................                          [100%]
+47 passed in 0.43s
+
+========================================================================
+VARIANT M6_invert_below_gate_branch: exit=1
+.....................................F.........                          [100%]
+================================== FAILURES ===================================
+__________________________ test_gate_routes_records ___________________________
+
+    def test_gate_routes_records() -> None:
+        for record in _all_valid_records():
+            confidence = record["verdict"]["confidence"]
+            if confidence >= CONFIDENCE_GATE:
+                assert record["outcome"] == "pass-to-architect"  # rule (d)
+            else:
+>               assert record["outcome"] == "pass-to-architect"  # MUTATED (wrong)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: assert 'refine' == 'pass-to-architect'
+E                 
+E                 - pass-to-architect
+E                 + refine
+
+tests\test_schemas.py:276: AssertionError
+=========================== short test summary info ===========================
+FAILED tests\test_schemas.py::test_gate_routes_records - AssertionError: asse...
+1 failed, 46 passed in 0.49s
+
+========================================================================
+VARIANT M8_narrow_architect_decision_enum: exit=1
+............................................FF.                          [100%]
+================================== FAILURES ===================================
+______________ test_architect_decision_enum_is_owner_vocabulary _______________
+
+    def test_architect_decision_enum_is_owner_vocabulary() -> None:
+        # RC3 / iter-1 M8: pin the schema enum ITSELF, not a hard-coded set ù
+        # narrowing it to ["submit"] must fail this suite.
+        enum = ATTEMPT_SCHEMA["properties"]["architect_decision"]["properties"]["decision"]["enum"]
+>       assert set(enum) == {"submit", "return-for-archival"}
+E       AssertionError: assert {'submit'} == {'return-for-...al', 'submit'}
+E         
+E         Extra items in the right set:
+E         'return-for-archival'
+E         Use -v to get more diff
+
+tests\test_schemas.py:330: AssertionError
+_________________ test_return_for_archival_variant_validates __________________
+
+    def test_return_for_archival_variant_validates() -> None:
+        # RC3: exercise the second ruling. return-for-archival is a legal
+        # architect_decision on a pass-to-architect record (4.1f); the second
+        # variant is validated through the schema, so M8-class enum narrowing fails.
+        record = copy.deepcopy(VALID_RECORD)
+        record["architect_decision"] = {
+            "decision": "return-for-archival",
+            "decided_at": "2026-12-11T12:40:05Z",
+            "reason": "Sample review found off-target rows; returned for archival.",
+        }
+>       RECORD_VALIDATOR.validate(record)
+
+tests\test_schemas.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = Draft202012Validator(schema={'$id': 'https://gith...d.schema.json', '$schema': 'https://json...020-12/schema', 'additionalProperties': False, 'description': "One recorded...stored' true.", ...}, format_checker=None)
+args = ({'request_id': 'REQ-2026-12-11-001', 'attempt': 1, 'handoff': {'request_id': 'REQ-2026-12-11-001', 'category': 'pytho...11-001/attempt-1/kaggle_pins.yaml', 'discovery_config': 'attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml'}, ...},)
+kwargs = {}
+
+    def validate(self, *args, **kwargs):
+        for error in self.iter_errors(*args, **kwargs):
+>           raise error
+E           jsonschema.exceptions.ValidationError: 'return-for-archival' is not one of ['submit']
+E           
+E           Failed validating 'enum' in schema['properties']['architect_decision']['properties']['decision']:
+E               {'type': 'string', 'enum': ['submit']}
+E           
+E           On instance['architect_decision']['decision']:
+E               'return-for-archival'
+
+C:\Users\jmc53\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\jsonschema\validators.py:450: ValidationError
+=========================== short test summary info ===========================
+FAILED tests\test_schemas.py::test_architect_decision_enum_is_owner_vocabulary
+FAILED tests\test_schemas.py::test_return_for_archival_variant_validates - js...
+2 failed, 45 passed in 0.52s
+
+========================================================================

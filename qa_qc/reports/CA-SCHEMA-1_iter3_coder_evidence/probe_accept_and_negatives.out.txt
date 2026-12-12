@@ -1,0 +1,67 @@
+$ python probe_accept_and_negatives.py
+==============================================================================
+A. NEGATIVE NON-VACUITY (all 26 cases)
+==============================================================================
+  record outcome_accept_retired                 REJECT  anchor=True enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  record outcome_accept_at_full_confidence      REJECT  anchor=True enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+negatives failing to reject / anchor: NONE
+counts: request = 11 record = 15 total = 26
+
+==============================================================================
+B. RC1: outcome 'accept' at every confidence - iteration-2 schema vs iteration-3
+==============================================================================
+outcome enum now: ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+enum at iter-2  : ['accept', 'refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect'] (reconstructed, rollback-proven)
+  confidence=0.0  iter-2 schema: VALID (the bypass)
+                 iter-3 schema: enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  confidence=0.5  iter-2 schema: VALID (the bypass)
+                 iter-3 schema: enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  confidence=0.75 iter-2 schema: VALID (the bypass)
+                 iter-3 schema: enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  confidence=0.9  iter-2 schema: VALID (the bypass)
+                 iter-3 schema: enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  confidence=1.0  iter-2 schema: VALID (the bypass)
+                 iter-3 schema: enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+b8f8474 base enum: ['accept', 'refine', 'request-more', 'exhausted', 'blocked'] (pre-evolution; also carried accept)
+old-shape record (outcome accept, no verdict trio): valid vs b8f8474 = True | vs iteration-3 = False | required @ ['verdict'] :: 'confidence' is a required property
+
+==============================================================================
+C. The auditor's exact probe shape (confidence 1.0 + outcome 'accept')
+==============================================================================
+valid under the ITERATION-2 schema (audit finding 1): True
+valid under the ITERATION-3 schema                   : False
+first iteration-3 error                              : enum @ ['outcome'] :: 'accept' is not one of ['refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+named as a suite negative                            : True
+
+==============================================================================
+D. Gate outcomes / triple / coupling on the valid record set
+==============================================================================
+  REQ-2026-12-11-001     outcome=pass-to-architect confidence=0.75  accepted=True   triple-holds=True submit+[]-incoherent=False approvals=2
+  REQ-2026-12-11-002     outcome=refine            confidence=0.5   accepted=False  triple-holds=True submit+[]-incoherent=False approvals=1
+  REQ-2026-12-09-001     outcome=pass-to-architect confidence=0.75  accepted=True   triple-holds=True submit+[]-incoherent=False approvals=1
+
+==============================================================================
+D2. RC1: no non-pass outcome is gate-legal at/above 0.75 (rule (d) predicate)
+==============================================================================
+  confidence=1.0 outcome=blocked         schema-legal=True   gate-legal=False
+  confidence=1.0 outcome=exhausted       schema-legal=True   gate-legal=False
+  confidence=1.0 outcome=refine          schema-legal=True   gate-legal=False
+  confidence=1.0 outcome=request-more    schema-legal=True   gate-legal=False
+  confidence=0.5 outcome=refine          schema-legal=True   gate-legal=True
+  confidence=0.5 outcome=request-more    schema-legal=True   gate-legal=True
+  confidence=0.5 outcome=exhausted       schema-legal=True   gate-legal=True
+  confidence=0.5 outcome=blocked         schema-legal=True   gate-legal=True
+  confidence=0.5 outcome=pass-to-architect schema-legal=True   gate-legal=False
+  confidence=1.0 outcome=accept          schema-legal = False (the iteration-1 bypass class is closed at the schema)
+
+==============================================================================
+E. RC6: below-gate fixture duality (acceptance vs criteria)
+==============================================================================
+acceptance: {"min_new_rows": 150, "max_dup_ratio": 0.6, "require_providers": ["huggingface", "kaggle"]}
+criteria  : {'C-01': {'type': 'min_new_rows', 'value': 200}, 'C-02': {'type': 'max_dup_ratio', 'value': 0.5}, 'C-03': {'type': 'require_providers', 'providers': ['huggingface', 'kaggle']}, 'C-04': {'type': 'min_test_pass_rate', 'value': 0.9}}
+measured  : {"new_rows": 175, "dup_ratio": 0.194, "providers": ["huggingface", "kaggle"]}
+C-01 met acceptance? True | C-01 met criteria? False | reported satisfied: [False, True, True, False]
+confidence: 0.5 = 2/4 -> True | accepted: False | outcome: refine
+schema validates the mutated fixture: True | embedded request: True
+
+exit=0

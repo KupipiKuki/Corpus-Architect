@@ -1,0 +1,176 @@
+{
+  "request_id": "REQ-2026-12-11-001",
+  "attempt": 1,
+  "handoff": {
+    "request_id": "REQ-2026-12-11-001",
+    "category": "python-exercises",
+    "intent": "More Python code, functions 20-60 lines, exercise-style, for the code specialist cluster.",
+    "shape": {
+      "modality": "code",
+      "seq_len": 300,
+      "verifier": "python_ast_exec"
+    },
+    "search": [
+      "python exercises"
+    ],
+    "sources": {
+      "huggingface": true,
+      "kaggle_pins": [
+        {
+          "dataset": "some-org/py-drills",
+          "version": 3,
+          "file": "data/train.jsonl",
+          "license": "cc0-1.0"
+        }
+      ],
+      "discovery": {
+        "python-exercises": {
+          "modals": [
+            "code"
+          ],
+          "tasks": [
+            "text2code"
+          ],
+          "min_size": "10KB",
+          "exclude_variants": true
+        }
+      }
+    },
+    "limits": {
+      "top_k": 20,
+      "max_samples_per_dataset": 500,
+      "timeout_seconds": 600,
+      "workers": 1
+    },
+    "license": {
+      "allowlist": [
+        "mit",
+        "apache-2.0",
+        "bsd-*",
+        "cc-by-*",
+        "cc0-*"
+      ],
+      "missing_policy": "allow"
+    },
+    "acceptance": {
+      "min_new_rows": 200,
+      "max_dup_ratio": 0.5,
+      "require_providers": [
+        "huggingface"
+      ]
+    },
+    "criteria": [
+      {
+        "id": "C-01",
+        "description": "The package adds at least 200 new rows.",
+        "check": {
+          "type": "min_new_rows",
+          "value": 200
+        }
+      },
+      {
+        "id": "C-02",
+        "description": "Duplicate ratio stays at or below 0.5.",
+        "check": {
+          "type": "max_dup_ratio",
+          "value": 0.5
+        }
+      },
+      {
+        "id": "C-03",
+        "description": "Hugging Face must be among the providers.",
+        "check": {
+          "type": "require_providers",
+          "providers": [
+            "huggingface"
+          ]
+        }
+      },
+      {
+        "id": "C-04",
+        "description": "At least 90% of carried unit tests pass when executed.",
+        "check": {
+          "type": "min_test_pass_rate",
+          "value": 0.9
+        }
+      }
+    ],
+    "workspace": {
+      "request_dir": "attempts/REQ-2026-12-11-001/attempt-1"
+    }
+  },
+  "generated": {
+    "config": "attempts/REQ-2026-12-11-001/attempt-1/categories.yaml",
+    "kaggle_config": "attempts/REQ-2026-12-11-001/attempt-1/kaggle_pins.yaml",
+    "discovery_config": "attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml"
+  },
+  "invocation": {
+    "argv": [
+      "python",
+      "gemma_dataset_harvester.py",
+      "--config",
+      "attempts/REQ-2026-12-11-001/attempt-1/categories.yaml",
+      "--category",
+      "python-exercises",
+      "--timeout",
+      "600",
+      "--workers",
+      "1"
+    ],
+    "exit_code": 0,
+    "started": "2026-12-11T09:15:04Z",
+    "elapsed_s": 212.7
+  },
+  "package": {
+    "manifest": "attempts/REQ-2026-12-11-001/attempt-1/harvested_datasets/harvest_manifest.json",
+    "staging_dir": "attempts/REQ-2026-12-11-001/attempt-1/harvested_datasets/staging",
+    "export_report": "attempts/REQ-2026-12-11-001/attempt-1/harvested_datasets/export_report.json"
+  },
+  "measured": {
+    "new_rows": 312,
+    "dup_ratio": 0.18,
+    "providers": [
+      "huggingface",
+      "kaggle"
+    ]
+  },
+  "verdict": {
+    "accepted": true,
+    "reason": "3 of 4 declared criteria satisfied; C-04 is unsatisfied only because the test-execution verifier does not exist yet (EXEC-1).",
+    "protocol": "attempts/REQ-2026-12-11-001/attempt-1/qaqc_protocol.md",
+    "decided_at": "2026-12-11T09:24:47Z",
+    "confidence": 0.74,
+    "criteria_results": [
+      {
+        "criterion_id": "C-01",
+        "satisfied": true,
+        "evidence": "Manifest counters: train_rows 241 + eval_rows 71 = 312 new rows >= 200."
+      },
+      {
+        "criterion_id": "C-02",
+        "satisfied": true,
+        "evidence": "Manifest counters: duplicates_skipped 68 / (68 + 312) = 0.179 <= 0.5."
+      },
+      {
+        "criterion_id": "C-03",
+        "satisfied": true,
+        "evidence": "Provenance sidecars: provider huggingface present in 4 of 5 datasets."
+      },
+      {
+        "criterion_id": "C-04",
+        "satisfied": false,
+        "evidence": "Test-execution verifier unavailable (harvester task EXEC-1 not built); criterion cannot be proven, reported unsatisfied - it never silently passes."
+      }
+    ],
+    "approved_datasets": [
+      "nvidia/python-instruct",
+      "kaggle:some-org/py-drills"
+    ]
+  },
+  "outcome": "pass-to-architect",
+  "architect_decision": {
+    "decision": "submit",
+    "decided_at": "2026-12-11T11:02:30Z",
+    "reason": "Confidence 0.75 at the gate; sample review found exercise-style rows on target."
+  }
+}

@@ -1,0 +1,152 @@
+
+==============================================================================
+14. MTIMES of the 9 fenced files and of the iteration-2 deliverables
+==============================================================================
+  2026-12-11T19:24:55  ce6c513940f0c52c  schemas/attempt_record.schema.json
+  2026-12-11T19:24:46  075f28e74a97603d  schemas/harvest_request.schema.json
+  2026-12-11T19:28:29  0a8a1681b1141d66  pyproject.toml
+  2026-12-11T19:28:30  b4f73330e06271f1  .github/workflows/ci.yml
+  2026-12-11T19:25:12  e1b94110d43a6dfb  tests/fixtures/valid_request.json
+  2026-12-11T19:29:31  99983df65260e0da  tests/fixtures/valid_attempt_record.json
+  2026-12-09T20:56:25  7b9aed8fa23d8a6f  README.md
+  2026-12-09T20:52:21  1eb85fc97224598d  LICENSE
+  2026-12-09T21:12:11  0a84e88e3b9f7698  .gitattributes
+  2026-12-11T19:46:54  ef60a65df662da64  docs/HARVEST_HANDOFF.md
+  2026-12-11T19:46:59  92b76a315d160098  docs/CONTRACT.md
+  2026-12-11T19:47:34  028489e83831ab51  tests/test_schemas.py
+  2026-12-11T19:47:15  72875c344d394ed7  tests/fixtures/valid_attempt_record_below_gate.json
+  2026-12-11T19:47:37  572cde6dcb336c7a  .gitignore
+  iteration-1 evidence newest mtime was 2026-12-11T19:41:53 (section 7b)
+
+==============================================================================
+15. TEST CENSUS - the 47 collected tests
+==============================================================================
+  collected test ids: 47
+  negative_cases: 24   doc-example: 2   other: 21
+  full list:
+    tests/test_schemas.py::test_schemas_compile
+    tests/test_schemas.py::test_valid_request_fixture_validates
+    tests/test_schemas.py::test_valid_record_fixture_validates
+    tests/test_schemas.py::test_below_gate_record_fixture_validates
+    tests/test_schemas.py::test_below_gate_record_embeds_a_valid_request
+    tests/test_schemas.py::test_record_embeds_the_valid_request
+    tests/test_schemas.py::test_record_valid_without_optional_architect_decision
+    tests/test_schemas.py::test_fixture_uses_all_four_check_shapes
+    tests/test_schemas.py::test_doc_request_example_validates
+    tests/test_schemas.py::test_doc_record_example_validates
+    tests/test_schemas.py::test_request_negative_cases[missing_criteria]
+    tests/test_schemas.py::test_request_negative_cases[empty_criteria]
+    tests/test_schemas.py::test_request_negative_cases[unknown_check_type]
+    tests/test_schemas.py::test_request_negative_cases[check_extra_key]
+    tests/test_schemas.py::test_request_negative_cases[check_missing_value]
+    tests/test_schemas.py::test_request_negative_cases[min_new_rows_negative]
+    tests/test_schemas.py::test_request_negative_cases[require_providers_empty]
+    tests/test_schemas.py::test_request_negative_cases[malformed_criterion_id]
+    tests/test_schemas.py::test_request_negative_cases[two_query_search]
+    tests/test_schemas.py::test_request_negative_cases[unknown_verifier]
+    tests/test_schemas.py::test_request_negative_cases[per_request_confidence_threshold]
+    tests/test_schemas.py::test_record_negative_cases[confidence_below_zero]
+    tests/test_schemas.py::test_record_negative_cases[confidence_above_one]
+    tests/test_schemas.py::test_record_negative_cases[missing_verdict_confidence]
+    tests/test_schemas.py::test_record_negative_cases[missing_verdict_criteria_results]
+    tests/test_schemas.py::test_record_negative_cases[missing_verdict_approved_datasets]
+    tests/test_schemas.py::test_record_negative_cases[empty_criteria_results]
+    tests/test_schemas.py::test_record_negative_cases[criteria_results_extra_key]
+    tests/test_schemas.py::test_record_negative_cases[criteria_results_empty_evidence]
+    tests/test_schemas.py::test_record_negative_cases[criteria_results_non_boolean_satisfied]
+    tests/test_schemas.py::test_record_negative_cases[unknown_outcome]
+    tests/test_schemas.py::test_record_negative_cases[malformed_approved_dataset_id]
+    tests/test_schemas.py::test_record_negative_cases[unknown_architect_decision]
+    tests/test_schemas.py::test_record_negative_cases[architect_decision_extra_key]
+    tests/test_schemas.py::test_criteria_results_cover_handoff_ids_exactly_once
+    tests/test_schemas.py::test_confidence_equals_satisfied_fraction
+    tests/test_schemas.py::test_min_test_pass_rate_never_silently_passes
+    tests/test_schemas.py::test_gate_routes_records
+    tests/test_schemas.py::test_record_fixture_sits_exactly_on_the_gate
+    tests/test_schemas.py::test_below_gate_record_sits_below_the_gate
+    tests/test_schemas.py::test_below_gate_terminal_routes_are_legal
+    tests/test_schemas.py::test_approved_datasets_use_qualified_key_spelling
+    tests/test_schemas.py::test_approved_datasets_allow_empty
+    tests/test_schemas.py::test_architect_decision_uses_owner_vocabulary
+    tests/test_schemas.py::test_architect_decision_enum_is_owner_vocabulary
+    tests/test_schemas.py::test_return_for_archival_variant_validates
+    tests/test_schemas.py::test_criteria_ids_unique
+
+==============================================================================
+16. SCHEMA - the (f) vocabulary is schema-expressed; the (f) precondition is NOT
+==============================================================================
+  architect_decision.decision.enum = ['submit', 'return-for-archival']
+  outcome.enum = ['accept', 'refine', 'request-more', 'exhausted', 'blocked', 'pass-to-architect']
+  top-level keys: ['$schema', '$id', 'title', 'description', 'type', 'additionalProperties', 'required', 'properties']
+  schema contains 'if': False
+  schema contains 'then': False
+  schema contains 'else': False
+  schema contains 'dependentSchemas': False
+  schema contains 'allOf': False
+  schema contains 'oneOf': False
+  schema contains 'anyOf': False
+  schema contains 'not': False
+  -> no conditional construct exists, so the (f) precondition (architect_decision
+     implies outcome == 'pass-to-architect') is NOT schema-expressible: the doc's
+     enumeration is accurate.
+
+==============================================================================
+17. CODER REPORT FIDELITY - qaqc handoff section 3 vs the coder report FILE
+==============================================================================
+  embedded block chars=18519  coder report file chars=18519
+  diff lines: 0
+  byte-for-byte identical: True
+
+==============================================================================
+18. RC5 - untracked build noise after the pytest runs
+==============================================================================
+  git status --porcelain -uall lines: 173
+  lines mentioning .pyc / __pycache__ / .pytest_cache / egg-info: 0
+  (gitignore rules:)
+    |__pycache__/|
+    |*.pyc|
+    |.pytest_cache/|
+    |*.egg-info/|
+  git check-ignore -v probes:
+    tests/__pycache__/test_schemas.cpython-314.pyc       -> .gitignore:1:__pycache__/	tests/__pycache__/test_schemas.cpython-314.pyc
+    .pytest_cache/CACHEDIR.TAG                           -> .gitignore:3:.pytest_cache/	.pytest_cache/CACHEDIR.TAG
+    corpus_architect.egg-info/PKG-INFO                   -> .gitignore:4:*.egg-info/	corpus_architect.egg-info/PKG-INFO
+
+==============================================================================
+19. TRUTHFULNESS - the section 6 'sibling variant' claim
+==============================================================================
+  request_id         doc='REQ-2026-12-09-001'  fixture='REQ-2026-12-11-001'  differs=True
+  attempt            doc=1  fixture=1  differs=False
+  handoff.request_id doc='REQ-2026-12-09-001' fixture='REQ-2026-12-11-001'
+  package.manifest   doc='attempts/REQ-2026-12-09-001/attempt-1/harvested_datasets/harvest_manifest.json'
+  package.manifest   fix='attempts/REQ-2026-12-11-001/attempt-1/harvested_datasets/harvest_manifest.json'  differs=True
+  invocation.started doc='2026-12-09T14:02:11Z' fix='2026-12-11T09:15:04Z'
+  verdict.decided_at doc='2026-12-09T14:44:02Z' fix='2026-12-11T09:24:47Z'
+  -> 'different request, package and timestamps, not a byte-for-byte mirror' is TRUE
+  below-gate fixture: confidence=0.5 outcome='refine' (doc claims 'confidence 0.5, outcome refine')
+
+==============================================================================
+20. CONTRACT 9b/9d - the owner-rule attribution used by the new doc sentence
+==============================================================================
+   ### 9d. Owner decisions — confidence measure, test execution, verdict granularity (2026-12-11)
+   
+   Owner decisions of 2026-12-11, as recorded in the harvester's
+   `qa_qc/cycle_log.md` ("OWNER DECISION — the two §8.1 blockers resolved").
+   Implemented in the schemas under task CA-SCHEMA-1.
+   
+   1. **Confidence measure.** confidence = **fraction of the project architect's
+      declared criteria satisfied**; deterministic (manifest-derived) criteria
+      first. The owner's **≥ 0.75 gate** (§9b) stands: at confidence ≥ 0.75 the
+      Corpus Architect passes the dataset(s) to the primary architect — outcome
+      `pass-to-architect` — who decides **submit** or **return-for-archival**;
+      below, refine or request more. The gate is an owner rule, **not** a tunable:
+      there is no per-request threshold field.
+   2. **Test-execution placement.** Executing `unit_tests` is a **harvester
+      verifier** (deterministic) with **sandboxing as a design requirement**
+      (queued as EXEC-1, §9c). Criteria selection and pass-rate interpretation
+      stay with the Corpus Architect.
+   3. **Verdict granularity.** The verdict records **per-dataset approvals**
+      (`verdict.approved_datasets`), provider-qualified ids in the harvester's
+      `qualified_dataset_key` spelling: HF ids raw `org/name`, other providers
+      `<provider>:org/name`. This closes the Dataset Historian's "one cheap
+      step": approvals are read from the stored verdict, not re-derived from

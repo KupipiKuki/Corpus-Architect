@@ -1,0 +1,42 @@
+$ python probe_no_test_weakening.py
+old file sha256[:16]: 028489e83831ab51
+new file sha256[:16]: 4ee65aca4d4b0834
+iteration-2 test functions: 32 -> iteration-3: 50
+removed: NONE
+added: ['_accept_at_full_confidence', '_fenced_blocks', '_gate_block', '_norm', '_route_segments', '_routes_through_the_gate', '_section_41', '_submit_rule_names_an_approved_dataset', 'test_accepted_equals_the_gate_judgement', 'test_below_gate_fixture_exercises_the_acceptance_criteria_duality', 'test_gate_routing_predicate_rejects_the_bypass_shapes', 'test_handoff_doc_documents_the_outcome_enum', 'test_handoff_doc_gate_block_routes_the_gate', 'test_handoff_doc_rule_d_prose_states_the_one_rule', 'test_handoff_docs_carry_no_inverse_gate_route', 'test_outcome_enum_has_retired_accept', 'test_submit_rules_name_at_least_one_approved_dataset', 'test_submit_with_no_approvals_fails_the_semantic_check']
+
+==============================================================================
+CHANGED EXISTING TESTS (assertion counts must not drop)
+==============================================================================
+  test_approved_datasets_allow_empty: assertions 0 -> 0  [OK (comment-only)]
+      +    # Schema-level only: the verdict may carry an empty approval list (an
+      +    # unapproved or return-for-archival outcome). On a `submit` ruling it is
+      +    # incoherent - see test_submit_with_no_approvals_fails_the_semantic_check.
+  test_below_gate_terminal_routes_are_legal: assertions 1 -> 1  [OK (comment-only)]
+      -    # 4.1d (option B, owner ruling 2026-12-11): exhausted/blocked are terminal
+      -    # routes only BELOW the gate. At/above it the pass-to-architect route is
+      -    # unconditional - see test_gate_routes_records, which has no exception there.
+      +    # 4.1d (option B, architect adjudication of the owner rule, 2026-12-11):
+      +    # exhausted/blocked are terminal routes only BELOW the gate. At/above it the
+      +    # pass-to-architect route is unconditional - see test_gate_routes_records,
+      +    # which has no exception there.
+
+==============================================================================
+SUITE HYGIENE
+==============================================================================
+  '@pytest.mark.skip' occurrences: 0
+  'xfail' occurrences: 0
+  'pytest.skip(' occurrences: 0
+  'try:' occurrences: 0
+  'except' occurrences: 1
+  assertions total (iteration-2 -> iteration-3): 26 -> 62
+
+==============================================================================
+FIXTURE / DOCS SANITY (prior claims still true)
+==============================================================================
+  'regardless of confidence': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+  'machine-readable mirror': HARVEST_HANDOFF.md=0 CONTRACT.md=0
+  'accept' as an outcome token in HARVEST_HANDOFF.md lines: [226]
+  outcome enum mentions in the doc (should be 5-value only): ['`refine | request-more | exhausted | blocked | pass-to-architect`', '"outcome": "pass-to-architect",          // refine | request-more | ex']
+
+exit=0

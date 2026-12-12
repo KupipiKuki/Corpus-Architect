@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KupipiKuki/Corpus-Architect/schemas/harvest_request.schema.json",
+  "title": "Harvest request",
+  "description": "A request issued by the Corpus Architect to the Dataset Harvester. v1 is fulfilled by generating config files and invoking the harvester CLI; see docs/HARVEST_HANDOFF.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "category",
+    "intent",
+    "shape",
+    "search",
+    "sources",
+    "limits",
+    "license",
+    "acceptance",
+    "criteria",
+    "workspace"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "pattern": "^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$",
+      "description": "Stable identity minted by the Corpus Architect."
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exactly one category per request. Multiple queries are multiple requests."
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable statement of the need this request serves."
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modality",
+        "seq_len",
+        "verifier"
+      ],
+      "description": "Maps onto the categories.yaml entry. The harvester validates these strictly.",
+      "properties": {
+        "modality": {
+          "type": "string",
+          "description": "Declared target modality, e.g. code, science_qa, code_or_qa."
+        },
+        "seq_len": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Derives the record-size budget as seq_len * 4 characters."
+        },
+        "verifier": {
+          "type": "string",
+          "enum": [
+            "python_ast_exec",
+            "java_static",
+            "sympy_symbolic",
+            "factual_qa"
+          ],
+          "description": "Must be one of the harvester's accepted verifier spellings."
+        }
+      }
+    },
+    "search": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Exactly one search query per request. The harvester's category config carries a single search_query; multiple queries are separate requests."
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "huggingface"
+      ],
+      "properties": {
+        "huggingface": {
+          "type": "boolean"
+        },
+        "kaggle_pins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Pinned Kaggle entries; rendered to a --kaggle-config file. Null disables Kaggle.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dataset",
+              "version",
+              "file"
+            ],
+            "properties": {
+              "dataset": {
+                "type": "string",
+                "pattern": "^[^/\\s]+/[^/\\s]+$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "discovery": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Opt-in discovery filter rules per category; rendered to a --discovery-config file.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "modals": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "min_size": {
+                "type": "string"
+              },
+              "exclude_variants": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "top_k",
+        "max_samples_per_dataset",
+        "timeout_seconds",
+        "workers"
+      ],
+      "properties": {
+        "top_k": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_samples_per_dataset": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Per-call LLM timeout. Measured need is ~35-60s; 600 is the practical value for the 31B model."
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowlist",
+        "missing_policy"
+      ],
+      "properties": {
+        "allowlist": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing_policy": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "block"
+          ]
+        }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Machine-checkable assertions evaluated against the returned manifest. Passing these never by itself means 'good' - suitability is a separate QAQC judgement.",
+      "properties": {
+        "min_new_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_dup_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "require_providers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The project architect's declared acceptance criteria (owner decision 2026-12-11). Confidence = fraction of these criteria satisfied; deterministic criteria first. The >= 0.75 gate is an owner rule, not a request field.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description",
+          "check"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^.+$",
+            "description": "Stable criterion id, referenced by the verdict's criteria_results."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project architect's criterion, verbatim."
+          },
+          "check": {
+            "description": "Exactly one of the four closed deterministic check shapes.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "min_new_rows"
+                  },
+                  "value": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "max_dup_ratio"
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "providers"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "require_providers"
+                  },
+                  "providers": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "min_test_pass_rate"
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_dir"
+      ],
+      "properties": {
+        "request_dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Directory this attempt writes into. All harvester output lands beneath it."
+        }
+      }
+    }
+  }
+}

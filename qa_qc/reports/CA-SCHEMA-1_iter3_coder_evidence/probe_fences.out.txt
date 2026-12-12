@@ -1,0 +1,113 @@
+$ python probe_fences.py
+==============================================================================
+A. Fence / expected-change byte check (sha256 prefix vs iteration-2 baseline)
+==============================================================================
+  FENCE OK  schemas/harvest_request.schema.json                075f28e74a97603d
+  CHANGED    schemas/attempt_record.schema.json                 6ed33c9a3fe6d686 (was ce6c513940f0c52c)
+  FENCE OK  pyproject.toml                                     0a8a1681b1141d66
+  FENCE OK  .github/workflows/ci.yml                           b4f73330e06271f1
+  FENCE OK  .gitignore                                         572cde6dcb336c7a
+  FENCE OK  tests/fixtures/valid_request.json                  e1b94110d43a6dfb
+  FENCE OK  tests/fixtures/valid_attempt_record.json           99983df65260e0da
+  CHANGED    tests/fixtures/valid_attempt_record_below_gate.json e342f20f08569f07 (was 72875c344d394ed7)
+  FENCE OK  README.md                                          7b9aed8fa23d8a6f
+  FENCE OK  LICENSE                                            1eb85fc97224598d
+  FENCE OK  .gitattributes                                     0a84e88e3b9f7698
+  FENCE OK  docs/CONTRACT.md                                   92b76a315d160098
+  CHANGED    docs/HARVEST_HANDOFF.md                            cfe231634782eb96 (was ef60a65df662da64)
+  CHANGED    tests/test_schemas.py                              4ee65aca4d4b0834 (was 028489e83831ab51)
+  fenced files that moved: NONE
+
+==============================================================================
+B. EOL / encoding scan of every new or modified file this iteration
+==============================================================================
+  docs/HARVEST_HANDOFF.md                                                    CR=0   BOM=no   utf8=ok  endLF=yes  19164B
+  schemas/attempt_record.schema.json                                         CR=0   BOM=no   utf8=ok  endLF=yes  4893B
+  tests/fixtures/valid_attempt_record_below_gate.json                        CR=0   BOM=no   utf8=ok  endLF=yes  4490B
+  tests/test_schemas.py                                                      CR=0   BOM=no   utf8=ok  endLF=yes  28141B
+  qa_qc/reports/CA-SCHEMA-1_iter3_coder.md                                   CR=0   BOM=no   utf8=ok  endLF=yes  36925B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_compile.out.txt     CR=0   BOM=no   utf8=ok  endLF=yes  315B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_git_log.out.txt     CR=0   BOM=no   utf8=ok  endLF=yes  200B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_git_status.out.txt  CR=0   BOM=no   utf8=ok  endLF=yes  221B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_pyflakes.out.txt    CR=0   BOM=no   utf8=ok  endLF=yes  94B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_pytest.out.txt      CR=0   BOM=no   utf8=ok  endLF=yes  194B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\battery_pytest_collect.out.txt CR=0   BOM=no   utf8=ok  endLF=yes  4289B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_M_accept.out.txt   CR=0   BOM=no   utf8=ok  endLF=yes  5330B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_M_prose.out.txt    CR=0   BOM=no   utf8=ok  endLF=yes  2890B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_M_route.out.txt    CR=0   BOM=no   utf8=ok  endLF=yes  1182B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_honest_control.out.txt CR=0   BOM=no   utf8=ok  endLF=yes  152B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\.pytest_cache\README.md CR=0   BOM=no   utf8=ok  endLF=yes  302B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\docs\CONTRACT.md CR=0   BOM=no   utf8=ok  endLF=yes  17283B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\docs\HARVEST_HANDOFF.md CR=0   BOM=no   utf8=ok  endLF=yes  19164B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\schemas\attempt_record.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  4903B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\schemas\harvest_request.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  7941B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\tests\fixtures\valid_attempt_record.json CR=0   BOM=no   utf8=ok  endLF=yes  4397B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\tests\fixtures\valid_attempt_record_below_gate.json CR=0   BOM=no   utf8=ok  endLF=yes  4490B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\tests\fixtures\valid_request.json CR=0   BOM=no   utf8=ok  endLF=yes  1779B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_accept\tests\test_schemas.py CR=0   BOM=no   utf8=ok  endLF=yes  28141B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\.pytest_cache\README.md CR=0   BOM=no   utf8=ok  endLF=yes  302B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\docs\CONTRACT.md CR=0   BOM=no   utf8=ok  endLF=yes  17283B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\docs\HARVEST_HANDOFF.md CR=0   BOM=no   utf8=ok  endLF=yes  19174B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\schemas\attempt_record.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  4893B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\schemas\harvest_request.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  7941B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\tests\fixtures\valid_attempt_record.json CR=0   BOM=no   utf8=ok  endLF=yes  4397B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\tests\fixtures\valid_attempt_record_below_gate.json CR=0   BOM=no   utf8=ok  endLF=yes  4490B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\tests\fixtures\valid_request.json CR=0   BOM=no   utf8=ok  endLF=yes  1779B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_prose\tests\test_schemas.py CR=0   BOM=no   utf8=ok  endLF=yes  28141B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\.pytest_cache\README.md CR=0   BOM=no   utf8=ok  endLF=yes  302B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\docs\CONTRACT.md CR=0   BOM=no   utf8=ok  endLF=yes  17283B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\docs\HARVEST_HANDOFF.md CR=0   BOM=no   utf8=ok  endLF=yes  19153B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\schemas\attempt_record.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  4893B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\schemas\harvest_request.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  7941B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\tests\fixtures\valid_attempt_record.json CR=0   BOM=no   utf8=ok  endLF=yes  4397B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\tests\fixtures\valid_attempt_record_below_gate.json CR=0   BOM=no   utf8=ok  endLF=yes  4490B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\tests\fixtures\valid_request.json CR=0   BOM=no   utf8=ok  endLF=yes  1779B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\M_route\tests\test_schemas.py CR=0   BOM=no   utf8=ok  endLF=yes  28141B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\.pytest_cache\README.md CR=0   BOM=no   utf8=ok  endLF=yes  302B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\docs\CONTRACT.md CR=0   BOM=no   utf8=ok  endLF=yes  17283B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\docs\HARVEST_HANDOFF.md CR=0   BOM=no   utf8=ok  endLF=yes  19164B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\schemas\attempt_record.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  4893B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\schemas\harvest_request.schema.json CR=0   BOM=no   utf8=ok  endLF=yes  7941B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\tests\fixtures\valid_attempt_record.json CR=0   BOM=no   utf8=ok  endLF=yes  4397B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\tests\fixtures\valid_attempt_record_below_gate.json CR=0   BOM=no   utf8=ok  endLF=yes  4490B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\tests\fixtures\valid_request.json CR=0   BOM=no   utf8=ok  endLF=yes  1779B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\mutation_sandbox\honest_control\tests\test_schemas.py CR=0   BOM=no   utf8=ok  endLF=yes  28141B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_accept_and_negatives.out.txt CR=0   BOM=no   utf8=ok  endLF=yes  5622B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_accept_and_negatives.py CR=0   BOM=no   utf8=ok  endLF=yes  7340B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_anchors.py            CR=0   BOM=no   utf8=ok  endLF=yes  1250B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_doc_pins.out.txt      CR=0   BOM=no   utf8=ok  endLF=yes  6739B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_doc_pins.py           CR=0   BOM=no   utf8=ok  endLF=yes  4379B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_fences.out.txt        CR=0   BOM=no   utf8=ok  endLF=yes  11777B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_fences.py             CR=0   BOM=no   utf8=ok  endLF=yes  4537B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_mutations_iter3.py    CR=0   BOM=no   utf8=ok  endLF=yes  2979B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_no_test_weakening.out.txt CR=0   BOM=no   utf8=ok  endLF=yes  3058B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_no_test_weakening.py  CR=0   BOM=no   utf8=ok  endLF=yes  3747B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_report_citations.out.txt CR=0   BOM=no   utf8=ok  endLF=yes  3228B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_report_citations.py   CR=0   BOM=no   utf8=ok  endLF=yes  3772B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\probe_schema_rollback.py    CR=0   BOM=no   utf8=ok  endLF=yes  1300B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\run_battery.py              CR=0   BOM=no   utf8=ok  endLF=yes  1498B
+  qa_qc\reports\CA-SCHEMA-1_iter3_coder_evidence\run_probe.py                CR=0   BOM=no   utf8=ok  endLF=yes  681B
+
+==============================================================================
+C. Scope: git status --porcelain (task tree vs the dispatch base)
+==============================================================================
+ M docs/CONTRACT.md
+ M docs/HARVEST_HANDOFF.md
+ M schemas/attempt_record.schema.json
+ M schemas/harvest_request.schema.json
+?? .github/
+?? .gitignore
+?? pyproject.toml
+?? qa_qc/
+?? tests/
+exit: 0
+
+==============================================================================
+D. HEAD and the harvester repo (must be untouched)
+==============================================================================
+  git rev-parse --short HEAD -> c9902ab
+  git log --oneline -1 -- handoffs/CA-SCHEMA-1_coder_handoff_iter3.md -> c9902ab handoff: issue CA-SCHEMA-1 iteration 3 FINAL (auditor REJECT: accept-enum gate bypass + unpinned rule-d prose; architect ruling retire accept, RC3-RC6 promoted)
+  harvester dirty lines: 0 | harvester HEAD: 4342841
+3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]
+
+exit=0

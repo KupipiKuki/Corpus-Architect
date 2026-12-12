@@ -1,0 +1,99 @@
+
+==============================================================================
+1. GREP SWEEP - the two sentences behind iteration-1 FAILURE 1 / FLAG 2
+==============================================================================
+  'regardless of confidence' in HARVEST_HANDOFF.md : 0
+  'regardless of confidence' in CONTRACT.md        : 0
+  'machine-readable mirror' in HARVEST_HANDOFF.md  : 0
+  'mirror' occurrences in HARVEST_HANDOFF.md       : 1
+    HARVEST_HANDOFF.md:255: (different request, package and timestamps, not a byte-for-byte mirror) — and
+  'No confidence figure exists anywhere in the chain today' in CONTRACT.md : 1
+  'What 75% measures is still open' in CONTRACT.md : 1
+    CONTRACT.md:223: *(Superseded 2026-12-11 — resolved, see the decision below and §9d. This marker
+    CONTRACT.md:228: No confidence figure exists anywhere in the chain today:
+  marker at :223, surviving sentence at :228 -> marker precedes sentence: True
+  marker text mentions 'the table it introduces': True
+  table header at :230 (after sentence :228) -> True
+
+==============================================================================
+2. RULE (d) - every 4.1 sentence mentioning exhausted/blocked/pass-to-architect, and the shipped pin
+==============================================================================
+  4.1 | ### 4.1 Criteria, confidence, and the 0.75 gate (owner rule, 2026-12-11)
+  4.1 | **Gate routing.** The owner's **≥ 0.75** gate is a rule, not a request field —
+  4.1 | confidence >= 0.75  ->  outcome "pass-to-architect"  ->  primary architect rules:
+  4.1 | confidence <  0.75  ->  refine or request-more, with exhausted/blocked
+  4.1 | At confidence ≥ 0.75 the route to `pass-to-architect` is **unconditional** (owner
+  4.1 | rule, `CONTRACT.md` §9b/§9d). `exhausted` and `blocked` are terminal routes
+  4.1 | **below the gate** — when confidence < 0.75 and neither refine nor request-more
+  4.1 | pass-to-architect verdict; only (f)'s `submit` | `return-for-archival`
+  4.1 | - **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`
+  4.1 |   exhausted/blocked terminal only there, when neither is viable;
+  4.1 |   when the primary architect rules on a pass-to-architect verdict.
+
+  shipped pin (tests/test_schemas.py):
+   def test_gate_routes_records() -> None:
+       for record in _all_valid_records():
+           confidence = record["verdict"]["confidence"]
+           if confidence >= CONFIDENCE_GATE:
+               assert record["outcome"] == "pass-to-architect"  # rule (d)
+           else:
+               assert record["outcome"] in {"refine", "request-more", "exhausted", "blocked"}
+
+  rule (d) bullet (full, wrapped):
+   - **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`
+   unconditionally; below the gate, refine or request-more — with
+   exhausted/blocked terminal only there, when neither is viable;
+
+==============================================================================
+3. PROBE - confidence 0.75 + outcome 'exhausted' (the iteration-1 QAQC case)
+==============================================================================
+  schema accepts a 0.75+exhausted record   : True
+  test_gate_routes_records would accept it  : False  (>= branch asserts outcome == 'pass-to-architect')
+  doc permits it? 'regardless of confidence': 0 hits -> NOT permitted
+
+==============================================================================
+4. BELOW-GATE FIXTURE - full semantic check (rules a-f) + arithmetic
+==============================================================================
+  source: tests/fixtures/valid_attempt_record_below_gate.json
+  (a) declared {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} == reported {'C-01': 1, 'C-02': 1, 'C-03': 1, 'C-04': 1} -> True
+  (b) confidence=0.5  satisfied/declared = 2/4 = 0.5 -> True
+  (c) C-04 min_test_pass_rate satisfied=False has_EXEC-1=True mentions_verifier=True
+        evidence: Test-execution verifier unavailable (harvester task EXEC-1 not built); criterion cannot be proven, reported unsatisfied - it never silently passes.
+  (d) confidence 0.5 < 0.75 -> outcome='refine' (below-gate branch)
+  (e) approved_datasets=['kaggle:some-org/py-drills']
+      qualified-key spelling violations: NONE
+  (f) architect_decision present: False -> None
+  schema validates the below-gate record and its embedded request: True
+  measured.new_rows=143  measured.dup_ratio=0.227  providers=['huggingface', 'kaggle']
+  C-01 min_new_rows 250 <= new_rows 143 -> False
+  C-02 max_dup_ratio 0.5 >= dup_ratio 0.227 -> True
+  C-03 require_providers ['huggingface', 'kaggle'] subset of ['huggingface', 'kaggle'] -> True
+  record.request_id 'REQ-2026-12-11-002' == embedded request_id 'REQ-2026-12-11-002' -> True
+
+==============================================================================
+4b. BRANCH COVERAGE of test_gate_routes_records over _all_valid_records()
+==============================================================================
+  FIXTURE valid_attempt_record.json              confidence=0.75   branch=GE
+  FIXTURE valid_attempt_record_below_gate.json   confidence=0.5    branch=LT
+  DOC    HARVEST_HANDOFF.md section 6            confidence=0.75   branch=GE
+  branches exercised: ['GE', 'LT'] -> both sides covered: True
+
+==============================================================================
+5. EXACT-0.75 BOUNDARY pin still intact
+==============================================================================
+  VALID_RECORD confidence 0.75 == gate 0.75 -> True
+  VALID_RECORD outcome 'pass-to-architect'
+   def test_record_fixture_sits_exactly_on_the_gate() -> None:
+       # Boundary pin: confidence 3/4 = 0.75 routes to pass-to-architect.
+       assert VALID_RECORD["verdict"]["confidence"] == CONFIDENCE_GATE
+       assert VALID_RECORD["outcome"] == "pass-to-architect"
+
+==============================================================================
+6. DOC EXAMPLES still extracted-and-validated (real markdown read)
+==============================================================================
+  section 2 request : extracted + validates OK
+  section 6 record  : extracted + validates OK
+  section 6 record['handoff'] == section 2 request -> True
+  doc record == fixture record -> False (False expected: sibling variant)
+  doc record confidence: 0.75 outcome: pass-to-architect
+  doc request has 'criteria': True | exactly one search query: True

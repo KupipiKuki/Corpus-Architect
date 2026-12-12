@@ -1,0 +1,364 @@
+# Harvest handoff — the interface to the Dataset Harvester
+
+**Status:** design, v1 (CLI wrapper). This is the contract the Corpus Architect
+issues and the harvester fulfils. It is deliberately grounded in the harvester's
+**actual** CLI, not an invented protocol.
+
+Last revised: 2026-12-11. Harvester contract at `1f35436` (`main`).
+
+---
+
+## 1. Why it is a CLI contract
+
+The harvester has no request entry point. Rather than assume one exists, v1
+translates a handoff into the files the harvester already accepts and invokes
+it. Every field below maps onto a real, tested surface, which means the contract
+cannot drift from the implementation without the invocation failing loudly.
+
+When the harvester grows a first-class `--request` path, this document becomes
+its schema — the field set is designed to survive that transition.
+
+## 2. The request
+
+```jsonc
+{
+  "request_id": "REQ-2026-12-09-001",      // stable, minted by this layer
+  "category": "python",                     // one category per invocation
+  "intent": "more Python code, functions 20-60 lines, exercise-style",
+
+  "shape": {                                // -> generated categories.yaml entry
+    "modality": "code",                     //   modality
+    "seq_len": 300,                          //   seq_len (-> max_chars = seq_len*4)
+    "verifier": "python_ast_exec"           //   verifier
+  },
+  "search": ["python code"],                // one query per request (resolved in §3.1)
+
+  "sources": {
+    "huggingface": true,
+    "kaggle_pins": null,                    // -> --kaggle-config, or null
+    "discovery": null                       // -> --discovery-config, or null
+  },
+
+  "limits": {
+    "top_k": 20,
+    "max_samples_per_dataset": 500,
+    "timeout_seconds": 600,                 // -> --timeout (see §5)
+    "workers": 1                            // -> --workers
+  },
+
+  "license": {
+    "allowlist": ["mit", "apache-2.0", "bsd-*", "cc-by-*", "cc0-*"],
+    "missing_policy": "allow"                // "allow" | "block"
+  },
+
+  "acceptance": {                           // -> attempt-level counter assertions (§4)
+    "min_new_rows": 200,
+    "max_dup_ratio": 0.5,
+    "require_providers": ["huggingface"]
+  },
+
+  "criteria": [                             // -> the requirement-level acceptance definition; drives confidence (§4.1)
+    {
+      "id": "C-01",                         // ^C-[0-9]{2,}$, referenced by the verdict
+      "description": "the package adds at least 200 new rows",
+      "check": { "type": "min_new_rows", "value": 200 }
+    },
+    {
+      "id": "C-02",
+      "description": "duplicate ratio stays at or below 0.5",
+      "check": { "type": "max_dup_ratio", "value": 0.5 }
+    },
+    {
+      "id": "C-03",
+      "description": "Hugging Face must be among the providers",
+      "check": { "type": "require_providers", "providers": ["huggingface"] }
+    },
+    {
+      "id": "C-04",
+      "description": "at least 90% of carried unit tests pass when executed",
+      "check": { "type": "min_test_pass_rate", "value": 0.9 }   // verifier queued as EXEC-1; unsatisfied until it lands (§4.1)
+    }
+  ],
+
+  "workspace": {                            // where the attempt writes
+    "request_dir": "attempts/REQ-2026-12-09-001/attempt-1"
+  }
+}
+```
+
+## 3. Mapping to the harvester
+
+### 3.1 Category config (generated `categories.yaml`)
+
+The harvester validates its config strictly and **rejects unknown keys**, and
+its shipped key surface is pinned by tests. So the generated file must use
+exactly the existing keys:
+
+```yaml
+harvester:
+  top_k: 20
+  max_samples_per_dataset: 500
+  eval_holdout_ratio: 0.10
+  output_dir: "attempts/REQ-…/attempt-1/harvested_datasets"
+  state_db: "attempts/REQ-…/attempt-1/harvester_state.db"
+  license_allowlist: [...]
+  license_missing_policy: "allow"
+  local_llm: { model: "...", base_url: "...", api_key: "..." }
+
+categories:
+  python:
+    search_query: "python code"
+    modality: "code"
+    seq_len: 300
+    verifier: "python_ast_exec"
+```
+
+**Consequence for §2:** a category carries exactly **one** `search_query`.
+Multiple queries are either multiple attempts, or separate categories. This is
+why §2 carries a single-element `search` array — resolved here: **one request =
+one query**. Multi-query planning is this layer's job (issue more requests), not
+a config field.
+
+### 3.2 Invocation
+
+```powershell
+python gemma_dataset_harvester.py `
+  --config <generated categories.yaml> `
+  [--kaggle-config <pins.yaml>] `
+  [--discovery-config <filter.yaml>] `
+  --timeout 600 `
+  --workers 1
+```
+
+The harvester runs **all categories in the config** when `--category` is
+omitted. Since a generated config holds exactly one category, that is correct —
+but passing `--category <name>` explicitly is safer and makes the intent plain.
+
+Exit codes: `0` every category completed; `1` at least one category failed;
+`2` run lock held (another run active). **`2` must be retried, not counted as a
+verdict.**
+
+### 3.3 The return package
+
+The harvester writes everything under `output_dir`. What comes back:
+
+| Artifact | Path | Use |
+|---|---|---|
+| Run manifest | `harvest_manifest.json` | per-category counters, per-dataset entries, discovery errors |
+| Staging | `staging/*.jsonl` | the actual records, with `.provenance.json` sidecars |
+| Provenance | `staging/*.provenance.json` | provider, revision, split, checksums, pin evidence, licence |
+| Views | `<category>/train.jsonl`, `eval.jsonl`, `quarantine.jsonl` | materialised corpus |
+| Export gate | `--export-check` report | licence/split/provenance verdicts |
+| State DB | `harvester_state.db` | attempt history, statuses, ledgers |
+
+The **manifest plus provenance sidecars are the QAQC input.** A verdict should
+be derivable from them plus the staged records, without re-reading the source.
+
+## 4. Acceptance → QAQC protocol
+
+`acceptance` in the request is a *machine-checkable* assertion set. The harvester
+reports the numbers; this layer evaluates them. Examples that map directly onto
+manifest fields:
+
+- `min_new_rows` ← `train_rows + eval_rows`
+- `max_dup_ratio` ← `duplicates_skipped / (duplicates_skipped + harvested rows)`
+- `require_providers` ← `duplicate_sources` / provenance `provider` fields
+- **suitability** — not machine-checkable from counters; this is the semantic
+  review the QAQC protocol defines separately.
+
+The distinction matters: counters are *evidence*, not *judgement*. Passing a
+counter threshold never by itself means "good".
+
+**`acceptance` vs `criteria` (owner decision 2026-12-11).** `acceptance` stays
+for compatibility with the drafted handoff: it holds the *attempt-level counter
+assertions* re-checked against this attempt's manifest. `criteria` is the
+*requirement-level acceptance definition* the project architect declares, and it
+is what drives confidence. Where the two overlap, `criteria` is authoritative;
+one evaluation mechanism, documented here, not duplicated logic.
+
+### 4.1 Criteria, confidence, and the 0.75 gate (owner rule, 2026-12-11)
+
+**Evaluation.** Each criterion's `check` is a closed deterministic shape,
+evaluated against the returned package:
+
+| Check shape | Evidence source |
+|---|---|
+| `min_new_rows` | manifest: `train_rows + eval_rows` |
+| `max_dup_ratio` | manifest: `duplicates_skipped / (duplicates_skipped + harvested rows)` |
+| `require_providers` | provenance `provider` fields / manifest `duplicate_sources` |
+| `min_test_pass_rate` | executed-test pass rate — **no verifier produces this yet**, see rule (c) |
+
+**Confidence.** `confidence = satisfied_count / declared_count` over *every*
+criterion declared in the handoff. Deterministic (manifest-derived) criteria are
+evaluated first. Criteria selection is this layer's job.
+
+**Gate routing.** The owner's **≥ 0.75** gate is a rule, not a request field —
+deliberately no per-request threshold exists:
+
+```
+confidence >= 0.75  ->  outcome "pass-to-architect"  ->  primary architect rules:
+                                                          submit | return-for-archival
+confidence <  0.75  ->  refine or request-more
+```
+
+`exhausted` and `blocked` remain terminal routes regardless of confidence.
+
+**Protocol rules.** JSON Schema cannot express the cross-field rules (a), (b),
+(e); they are protocol, pinned by the semantic tests in `tests/test_schemas.py`
+where testable:
+
+- **(a)** `verdict.criteria_results` covers **every** `criteria.id` of the
+  handoff **exactly once** — no gaps, no duplicates;
+- **(b)** `verdict.confidence` **equals** the satisfied fraction computed from
+  `criteria_results`: satisfied / declared;
+- **(c)** until **EXEC-1** lands (the harvester's sandboxed test-execution
+  verifier — `CONTRACT.md` §9c/§9d), a `min_test_pass_rate` criterion is
+  reported `satisfied: false` with evidence naming the unavailable verifier.
+  It must **never silently pass**;
+- **(d)** confidence ≥ 0.75 routes the outcome to `pass-to-architect`; below,
+  refine/request-more (exhausted/blocked stay terminal);
+- **(e)** `verdict.approved_datasets` may only name datasets **from the returned
+  package** that the verdict approves, spelled exactly as the harvester's
+  `qualified_dataset_key` produces them: HF ids raw `org/name`, other providers
+  `<provider>:org/name` (lowercase provider slug);
+- **(f)** `architect_decision` (`submit` | `return-for-archival`) is recorded
+  when the primary architect rules on a pass-to-architect verdict.
+
+## 5. Operational constraints (measured, not assumed)
+
+- **`--timeout 600`.** The model needs ~35–60 s per schema call; the default 60 s
+  fails it. (Harvester `LIVE_RUN_NOTES.md`, 2026-12-08.)
+- **Kaggle downloads whole files.** A pinned 200 MB dataset costs 200 MB per
+  attempt. Prefer small pins; Zenodo allows files up to 50 GB.
+- **Discovery filtering is opt-in** and drops candidates on modality/size/
+  variants. It never drops a candidate for missing metadata.
+- **Schema verdicts are not reproducible on borderline content** and are biased
+  by the dataset name (measured 2026-12-08). A borderline verdict is provisional;
+  the QAQC protocol should tolerate re-runs, and this layer should not treat a
+  single reject as final on borderline data.
+
+## 6. What this layer records per attempt
+
+The example below is complete (no placeholders) so it can be machine-checked:
+`tests/test_schemas.py` extracts both fenced examples and validates them against
+`schemas/*.schema.json`. A machine-readable mirror lives in
+`tests/fixtures/valid_attempt_record.json`.
+
+```jsonc
+{
+  "request_id": "REQ-2026-12-09-001",
+  "attempt": 1,
+  "handoff": {                                // §2 as issued, verbatim
+    "request_id": "REQ-2026-12-09-001",
+    "category": "python",
+    "intent": "more Python code, functions 20-60 lines, exercise-style",
+    "shape": {
+      "modality": "code",
+      "seq_len": 300,
+      "verifier": "python_ast_exec"
+    },
+    "search": ["python code"],
+    "sources": {
+      "huggingface": true,
+      "kaggle_pins": null,
+      "discovery": null
+    },
+    "limits": {
+      "top_k": 20,
+      "max_samples_per_dataset": 500,
+      "timeout_seconds": 600,
+      "workers": 1
+    },
+    "license": {
+      "allowlist": ["mit", "apache-2.0", "bsd-*", "cc-by-*", "cc0-*"],
+      "missing_policy": "allow"
+    },
+    "acceptance": {
+      "min_new_rows": 200,
+      "max_dup_ratio": 0.5,
+      "require_providers": ["huggingface"]
+    },
+    "criteria": [
+      {
+        "id": "C-01",
+        "description": "the package adds at least 200 new rows",
+        "check": { "type": "min_new_rows", "value": 200 }
+      },
+      {
+        "id": "C-02",
+        "description": "duplicate ratio stays at or below 0.5",
+        "check": { "type": "max_dup_ratio", "value": 0.5 }
+      },
+      {
+        "id": "C-03",
+        "description": "Hugging Face must be among the providers",
+        "check": { "type": "require_providers", "providers": ["huggingface"] }
+      },
+      {
+        "id": "C-04",
+        "description": "at least 90% of carried unit tests pass when executed",
+        "check": { "type": "min_test_pass_rate", "value": 0.9 }
+      }
+    ],
+    "workspace": {
+      "request_dir": "attempts/REQ-2026-12-09-001/attempt-1"
+    }
+  },
+  "generated": {
+    "config": "attempts/REQ-2026-12-09-001/attempt-1/categories.yaml",
+    "kaggle_config": null,
+    "discovery_config": null
+  },
+  "invocation": {
+    "argv": ["python", "gemma_dataset_harvester.py", "--config", "attempts/REQ-2026-12-09-001/attempt-1/categories.yaml", "--category", "python", "--timeout", "600", "--workers", "1"],
+    "exit_code": 0,
+    "started": "2026-12-09T14:02:11Z",
+    "elapsed_s": 41.2
+  },
+  "package": {
+    "manifest": "attempts/REQ-2026-12-09-001/attempt-1/harvested_datasets/harvest_manifest.json",
+    "staging_dir": "attempts/REQ-2026-12-09-001/attempt-1/harvested_datasets/staging",
+    "export_report": null
+  },
+  "measured": { "new_rows": 312, "dup_ratio": 0.18, "providers": ["huggingface"] },
+  "verdict": {
+    "accepted": true,
+    "reason": "3 of 4 criteria satisfied; C-04 unsatisfied only because the test-execution verifier does not exist yet (EXEC-1)",
+    "protocol": "attempts/REQ-2026-12-09-001/attempt-1/qaqc_protocol.md",   // the declared QAQC protocol
+    "decided_at": "2026-12-09T14:44:02Z",
+    "confidence": 0.75,                                 // satisfied / declared (§4.1)
+    "criteria_results": [                               // covers every criteria.id exactly once
+      { "criterion_id": "C-01", "satisfied": true,  "evidence": "manifest: train_rows 241 + eval_rows 71 = 312 >= 200" },
+      { "criterion_id": "C-02", "satisfied": true,  "evidence": "manifest: duplicates_skipped 68 / (68 + 312) = 0.179 <= 0.5" },
+      { "criterion_id": "C-03", "satisfied": true,  "evidence": "provenance sidecars: provider huggingface present" },
+      { "criterion_id": "C-04", "satisfied": false, "evidence": "test-execution verifier unavailable (EXEC-1 not built); never silently passes (§4.1c)" }
+    ],
+    "approved_datasets": ["nvidia/python-instruct"]     // qualified_dataset_key spelling, from this package only (§4.1e)
+  },
+  "outcome": "pass-to-architect",          // accept | refine | request-more | exhausted | blocked | pass-to-architect
+  "architect_decision": {                  // optional - recorded when the primary architect rules (§4.1f)
+    "decision": "submit",                  // submit | return-for-archival
+    "decided_at": "2026-12-09T16:10:47Z",
+    "reason": "confidence 0.75 at the gate; sample review found exercise-style rows on target"
+  }
+}
+```
+
+This record is the thing that makes the owner's requirement true: **the decision
+on whether data is good is stored against the request that produced it.** Since
+2026-12-11 it additionally stores the confidence measure, the per-criterion
+results, and the per-dataset approvals (`CONTRACT.md` §9d) — the Dataset
+Historian reads approvals from here instead of re-deriving them.
+
+## 7. Open points
+
+1. **State location — RESOLVED (owner, 2026-12-10).** The attempt record lives
+   **here**. The harvester holds only a request tombstone (open request ids) and
+   forgets it once the Corpus Architect clears the work; it never stores the
+   ask, the protocol, the verdict, or the outcome. See `CONTRACT.md` §9a.
+2. **Request directory convention** — `attempts/<request>/attempt-<n>/` per
+   attempt is assumed above; confirm, since it determines archive layout.
+3. **Numeric thresholds** — `acceptance` values are placeholders until the first
+   real requirement sets them. *(Note 2026-12-11: `criteria` values come from the
+   project architect's declared requirement; the 0.75 confidence gate is an owner
+   rule (`CONTRACT.md` §9b/§9d), not a tunable request field.)*

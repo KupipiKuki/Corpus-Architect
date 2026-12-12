@@ -1,0 +1,39 @@
+exit=1
+$ python -m pytest tests -q --no-header -rf
+.....................................................FF....              [100%]
+================================== FAILURES ===================================
+______________ test_handoff_doc_rule_d_prose_states_the_one_rule ______________
+
+    def test_handoff_doc_rule_d_prose_states_the_one_rule() -> None:
+        # RC2: both prose statements of rule (d) are pinned next to the block, so the
+        # paragraph that iteration 1 failed on cannot be rewritten in place.
+        doc = _norm(HANDOFF_DOC.read_text(encoding="utf-8")).lower()
+        assert "the route to `pass-to-architect` is **unconditional**" in doc
+>       assert "`exhausted` and `blocked` are terminal routes **below the gate**" in doc
+E       AssertionError: assert '`exhausted` and `blocked` are terminal routes **below the gate**' in '# harvest handoff — the interface to the dataset harvester **status:** design, v1 (cli wrapper). this is the contract...eclared requirement; the 0.75 confidence gate is an owner rule (`contract.md` §9b/§9d), not a tunable request field.)*'
+
+tests\test_schemas.py:559: AssertionError
+________________ test_handoff_docs_carry_no_inverse_gate_route ________________
+
+    def test_handoff_docs_carry_no_inverse_gate_route() -> None:
+        # RC2 (iteration-1 FAILURE 1, re-armed by the auditor's mutation): the
+        # contradicted phrase stays out of both normative docs.
+        for path in (HANDOFF_DOC, CONTRACT_DOC):
+            text = _norm(path.read_text(encoding="utf-8")).lower()
+            for phrase in INVERSE_GATE_PHRASES:
+>               assert phrase not in text, f"{path.name} reintroduced {phrase!r}"
+E               AssertionError: HARVEST_HANDOFF.md reintroduced 'regardless of confidence'
+E               assert 'regardless of confidence' not in '# harvest h...est field.)*'
+E                 
+E                 'regardless of confidence' is contained here:
+E                 ?           ^^                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ...
+E                 
+E                 ...Full output truncated, use '-vv' to show
+
+tests\test_schemas.py:571: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_schemas.py::test_handoff_doc_rule_d_prose_states_the_one_rule
+FAILED tests/test_schemas.py::test_handoff_docs_carry_no_inverse_gate_route
+2 failed, 57 passed in 0.62s
+
+

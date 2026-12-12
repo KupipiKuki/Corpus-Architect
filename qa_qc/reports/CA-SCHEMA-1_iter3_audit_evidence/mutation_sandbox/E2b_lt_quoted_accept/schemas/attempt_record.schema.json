@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KupipiKuki/Corpus-Architect/schemas/attempt_record.schema.json",
+  "title": "Attempt record",
+  "description": "One recorded attempt: the handoff issued, how the harvester was invoked, what it returned, what was measured, and the verdict. This is the record that makes 'the decision on whether data is good is stored' true.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["request_id", "attempt", "handoff", "invocation", "package", "measured", "verdict", "outcome"],
+  "properties": {
+    "request_id": { "type": "string" },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "handoff": {
+      "type": "object",
+      "description": "The harvest request as issued (schemas/harvest_request.schema.json), verbatim."
+    },
+    "generated": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": { "type": "string" },
+        "kaggle_config": { "type": ["string", "null"] },
+        "discovery_config": { "type": ["string", "null"] }
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["argv", "exit_code"],
+      "properties": {
+        "argv": { "type": "array", "items": { "type": "string" } },
+        "exit_code": {
+          "type": "integer",
+          "description": "0 completed, 1 category failed, 2 run lock held (retry, not a verdict)."
+        },
+        "started": { "type": "string" },
+        "elapsed_s": { "type": "number" }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest"],
+      "properties": {
+        "manifest": { "type": "string" },
+        "staging_dir": { "type": ["string", "null"] },
+        "export_report": { "type": ["string", "null"] }
+      }
+    },
+    "measured": {
+      "type": "object",
+      "description": "Counters read from the harvester's manifest. Evidence, not judgement.",
+      "additionalProperties": true,
+      "properties": {
+        "new_rows": { "type": "integer", "minimum": 0 },
+        "dup_ratio": { "type": ["number", "null"] },
+        "providers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accepted", "decided_at", "confidence", "criteria_results", "approved_datasets"],
+      "properties": {
+        "accepted": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "protocol": { "type": "string", "description": "The QAQC protocol declared before harvesting." },
+        "decided_at": { "type": "string" },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Fraction of the handoff's declared criteria satisfied (owner decision 2026-12-11). The >= 0.75 gate routes to outcome pass-to-architect; the gate is an owner rule, not a tunable."
+        },
+        "criteria_results": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per declared criterion. Protocol rule (not schema-expressible): covers every handoff criteria.id exactly once; a min_test_pass_rate criterion is satisfied:false with verifier-unavailable evidence until EXEC-1 lands. See docs/HARVEST_HANDOFF.md section 4.1.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["criterion_id", "satisfied", "evidence"],
+            "properties": {
+              "criterion_id": { "type": "string" },
+              "satisfied": { "type": "boolean" },
+              "evidence": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "approved_datasets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9][a-z0-9-]*:)?[^/\\s]+/[^/\\s]+$"
+          },
+          "description": "Per-dataset approvals (owner decision 2026-12-11), spelled as the harvester's qualified_dataset_key: HF ids raw org/name, other providers <provider>:org/name. Empty array allowed; may only name datasets from the returned package."
+        }
+      }
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["refine", "request-more", "exhausted", "blocked", "pass-to-architect"]
+    },
+    "architect_decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "decided_at"],
+      "description": "Optional. Recorded when the primary (project) architect rules on a pass-to-architect verdict (owner decision 2026-12-11).",
+      "properties": {
+        "decision": { "type": "string", "enum": ["submit", "return-for-archival"] },
+        "decided_at": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

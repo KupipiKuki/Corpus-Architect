@@ -1,0 +1,628 @@
+"""Schema and protocol tests for the CA-SCHEMA-1 evolution (no network).
+
+Positive: the evolved fixtures and both HARVEST_HANDOFF.md fenced examples
+validate against the draft 2020-12 schemas.
+
+Negative: 26 mutations that the evolved schemas must reject, each pinned to
+the expected validator keyword and instance path, so the suite cannot pass
+vacuously (the criteria/confidence/outcome negatives are valid under the
+pre-evolution schemas and invalid under the evolved ones - the evolution is
+what these tests pin; the outcome_accept_* negatives pin the value that was
+retired from the enum in iteration 3).
+
+Semantic: the cross-field rules of docs/HARVEST_HANDOFF.md section 4.1, which
+JSON Schema cannot express, checked on the valid fixtures and doc examples.
+
+Document: section 4.1's normative prose is pinned too (the gate-routing block,
+rule (d)'s sentences, the documented outcome vocabulary, and the absence of the
+inverse "regardless of confidence" route), so a doc-only edit that contradicts
+the owner's gate fails the suite.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
+HANDOFF_DOC = REPO_ROOT / "docs" / "HARVEST_HANDOFF.md"
+CONTRACT_DOC = REPO_ROOT / "docs" / "CONTRACT.md"
+
+REQUEST_HEADING = "## 2. The request"
+RECORD_HEADING = "## 6. What this layer records per attempt"
+SECTION_41_HEADING = "### 4.1 Criteria, confidence, and the 0.75 gate"
+SECTION_5_HEADING = "## 5. Operational constraints"
+
+# Owner gate (CONTRACT.md 9b/9d) - an owner rule, not a request field.
+CONFIDENCE_GATE = 0.75
+
+# The harvester's qualified_dataset_key spelling (CONTRACT.md 9d decision 3).
+QUALIFIED_KEY = re.compile(r"^([a-z0-9][a-z0-9-]*:)?[^/\s]+/[^/\s]+$")
+
+CHECK_TYPES = {"min_new_rows", "max_dup_ratio", "require_providers", "min_test_pass_rate"}
+
+# Iteration 3 (CA-SCHEMA-1 RC1): `accept` is retired from the outcome enum - there
+# is no CA-level final acceptance, that ruling is architect_decision.decision
+# "submit" (docs/HARVEST_HANDOFF.md 4.1). Any legal outcome routes through the gate.
+GATE_OUTCOMES = {"refine", "request-more", "exhausted", "blocked", "pass-to-architect"}
+
+# Phrases that would reinstate the iteration-1 contradicted route (RC2).
+INVERSE_GATE_PHRASES = (
+    "regardless of confidence",
+    "irrespective of confidence",
+    "independent of confidence",
+    "no matter the confidence",
+)
+
+
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+REQUEST_SCHEMA = _load(REPO_ROOT / "schemas" / "harvest_request.schema.json")
+ATTEMPT_SCHEMA = _load(REPO_ROOT / "schemas" / "attempt_record.schema.json")
+VALID_REQUEST = _load(FIXTURE_DIR / "valid_request.json")
+VALID_RECORD = _load(FIXTURE_DIR / "valid_attempt_record.json")
+VALID_RECORD_BELOW_GATE = _load(FIXTURE_DIR / "valid_attempt_record_below_gate.json")
+
+REQUEST_VALIDATOR = Draft202012Validator(REQUEST_SCHEMA)
+RECORD_VALIDATOR = Draft202012Validator(ATTEMPT_SCHEMA)
+
+
+def _strip_jsonc(block: str) -> str:
+    """Remove // and /* */ comments from a jsonc block, respecting strings."""
+    out: list[str] = []
+    i, n = 0, len(block)
+    while i < n:
+        c = block[i]
+        if c == '"':
+            j = i + 1
+            while j < n:
+                if block[j] == "\\":
+                    j += 2
+                    continue
+                if block[j] == '"':
+                    break
+                j += 1
+            out.append(block[i : j + 1])
+            i = j + 1
+            continue
+        if c == "/" and i + 1 < n and block[i + 1] == "/":
+            while i < n and block[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and block[i + 1] == "*":
+            i = block.index("*/", i + 2) + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _doc_example(heading: str) -> dict:
+    """The first ```jsonc block under `heading`, parsed after comment stripping."""
+    text = HANDOFF_DOC.read_text(encoding="utf-8")
+    start = text.index(heading)
+    open_at = text.index("```jsonc", start)
+    body_start = open_at + len("```jsonc")
+    body = text[body_start : text.index("```", body_start)]
+    return json.loads(_strip_jsonc(body))
+
+
+def _all_valid_records() -> list[dict]:
+    return [VALID_RECORD, VALID_RECORD_BELOW_GATE, _doc_example(RECORD_HEADING)]
+
+
+# ----------------------------------------------------------- doc prose helpers
+# Iteration 3 (RC2/RC1): section 4.1's normative prose is pinned, not just its
+# JSON examples. All matching is whitespace-normalised, so re-wrapping a paragraph
+# cannot flip a pin; changing what the rule *says* can.
+
+
+def _norm(text: str) -> str:
+    """Collapse every whitespace run (including newlines) to a single space."""
+    return " ".join(text.split())
+
+
+def _section_41() -> str:
+    """Raw markdown of docs/HARVEST_HANDOFF.md section 4.1."""
+    text = HANDOFF_DOC.read_text(encoding="utf-8")
+    start = text.index(SECTION_41_HEADING)
+    return text[start : text.index(SECTION_5_HEADING, start)]
+
+
+def _fenced_blocks(markdown: str) -> list[str]:
+    """Bodies of every ```-fenced block in `markdown`, fence lines excluded."""
+    blocks: list[str] = []
+    current: list[str] | None = None
+    for line in markdown.split("\n"):
+        if line.strip().startswith("```"):
+            if current is None:
+                current = []
+            else:
+                blocks.append("\n".join(current))
+                current = None
+            continue
+        if current is not None:
+            current.append(line)
+    assert current is None, "unbalanced code fence in docs/HARVEST_HANDOFF.md"
+    return blocks
+
+
+def _gate_block() -> str:
+    """The 4.1 gate-routing block (the fenced block that compares confidence to
+    the gate and shows an arrow). Deliberately NOT selected by the presence of
+    `pass-to-architect`: a rewrite that changes where the gate routes must fail
+    the route assertions below, not merely make the block unfindable."""
+    candidates = [block for block in _fenced_blocks(_section_41()) if "0.75" in block and "->" in block]
+    assert len(candidates) == 1, (
+        f"expected exactly one gate-routing block in 4.1, found {len(candidates)}"
+    )
+    return candidates[0]
+
+
+def _route_segments(block: str) -> dict[str, str]:
+    """Group the gate block into route segments keyed 'GE' / 'LT'.
+
+    A segment starts at a line that compares `confidence` to the gate and absorbs
+    the continuation lines under it, so the block may be re-wrapped freely.
+    """
+    comparison = re.compile(r"confidence\s*(>=|<=|>|<)\s*0\.75", re.IGNORECASE)
+    segments: dict[str, list[str]] = {}
+    key: str | None = None
+    for raw in block.split("\n"):
+        line = _norm(raw)
+        if not line:
+            continue
+        match = comparison.match(line)
+        if match:
+            key = "GE" if match.group(1) in (">=", ">") else "LT"
+            segments.setdefault(key, []).append(line)
+        elif key is not None:
+            segments[key].append(line)
+    return {name: _norm(" ".join(lines)) for name, lines in segments.items()}
+
+
+def _routes_through_the_gate(record: dict) -> bool:
+    """4.1d: at/above the gate the only legal outcome is `pass-to-architect`;
+    below it, refine/request-more or a terminal exhausted/blocked.
+
+    The schema carries a flat enum, so this is protocol, not validation - which is
+    why the predicate is applied to constructed records as well as the valid set.
+    """
+    confidence = record["verdict"]["confidence"]
+    outcome = record["outcome"]
+    if confidence >= CONFIDENCE_GATE:
+        return outcome == "pass-to-architect"
+    return outcome in GATE_OUTCOMES - {"pass-to-architect"}
+
+
+def _submit_rule_names_an_approved_dataset(record: dict) -> bool:
+    """4.1f coupling (RC3): a `submit` ruling implies >= 1 approved dataset.
+
+    JSON Schema has no conditional keywords here, so `submit` + `[]` is
+    schema-legal but incoherent: a submission that approves no data routes
+    nothing downstream. `[]` is coherent only with `return-for-archival`.
+    """
+    decision = record.get("architect_decision")
+    if decision is not None and decision["decision"] == "submit":
+        return len(record["verdict"]["approved_datasets"]) >= 1
+    return True
+
+
+# ---------------------------------------------------------------- positives
+
+
+def test_schemas_compile() -> None:
+    Draft202012Validator.check_schema(REQUEST_SCHEMA)
+    Draft202012Validator.check_schema(ATTEMPT_SCHEMA)
+
+
+def test_valid_request_fixture_validates() -> None:
+    REQUEST_VALIDATOR.validate(VALID_REQUEST)
+
+
+def test_valid_record_fixture_validates() -> None:
+    RECORD_VALIDATOR.validate(VALID_RECORD)
+
+
+def test_below_gate_record_fixture_validates() -> None:
+    RECORD_VALIDATOR.validate(VALID_RECORD_BELOW_GATE)
+
+
+def test_below_gate_record_embeds_a_valid_request() -> None:
+    REQUEST_VALIDATOR.validate(VALID_RECORD_BELOW_GATE["handoff"])
+
+
+def test_record_embeds_the_valid_request() -> None:
+    assert VALID_RECORD["handoff"] == VALID_REQUEST
+
+
+def test_record_valid_without_optional_architect_decision() -> None:
+    record = copy.deepcopy(VALID_RECORD)
+    del record["architect_decision"]
+    RECORD_VALIDATOR.validate(record)
+
+
+def test_fixture_uses_all_four_check_shapes() -> None:
+    types = {criterion["check"]["type"] for criterion in VALID_REQUEST["criteria"]}
+    assert types == CHECK_TYPES
+
+
+# ---------------------------------------------------------------- doc examples
+
+
+def test_doc_request_example_validates() -> None:
+    request = _doc_example(REQUEST_HEADING)
+    assert "criteria" in request
+    REQUEST_VALIDATOR.validate(request)
+
+
+def test_doc_record_example_validates() -> None:
+    record = _doc_example(RECORD_HEADING)
+    RECORD_VALIDATOR.validate(record)
+    assert record["handoff"] == _doc_example(REQUEST_HEADING)
+
+
+# ---------------------------------------------------------------- negatives
+
+Mutator = Callable[[dict], None]
+
+
+def _set(keys: tuple, value: object) -> Mutator:
+    def mutate(doc: dict) -> None:
+        target = doc
+        for key in keys[:-1]:
+            target = target[key]
+        target[keys[-1]] = value
+
+    return mutate
+
+
+def _delete(keys: tuple) -> Mutator:
+    def mutate(doc: dict) -> None:
+        target = doc
+        for key in keys[:-1]:
+            target = target[key]
+        del target[keys[-1]]
+
+    return mutate
+
+
+def _accept_at_full_confidence(doc: dict) -> None:
+    """The auditor's exact probe shape (iteration-1 audit, finding 1): confidence
+    1.0 + outcome "accept" was schema-legal and passed the whole 47-test suite,
+    i.e. an escape from the gate that never involved the primary architect.
+    Retiring `accept` from the enum must reject it at the `outcome` keyword."""
+    doc["verdict"]["confidence"] = 1.0
+    doc["outcome"] = "accept"
+
+
+# name -> (mutation, expected validator keyword, expected instance path prefix)
+REQUEST_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
+    "missing_criteria": (_delete(("criteria",)), "required", ()),
+    "empty_criteria": (_set(("criteria",), []), "minItems", ("criteria",)),
+    "unknown_check_type": (_set(("criteria", 0, "check", "type"), "min_chat_rows"), "oneOf", ("criteria", 0, "check")),
+    "check_extra_key": (_set(("criteria", 0, "check", "basis"), "manifest"), "oneOf", ("criteria", 0, "check")),
+    "check_missing_value": (_delete(("criteria", 0, "check", "value")), "oneOf", ("criteria", 0, "check")),
+    "min_new_rows_negative": (_set(("criteria", 0, "check", "value"), -3), "oneOf", ("criteria", 0, "check")),
+    "require_providers_empty": (_set(("criteria", 2, "check", "providers"), []), "oneOf", ("criteria", 2, "check")),
+    "malformed_criterion_id": (_set(("criteria", 0, "id"), "C-1"), "pattern", ("criteria", 0, "id")),
+    "two_query_search": (_set(("search",), ["python code", "python exercises"]), "maxItems", ("search",)),
+    "unknown_verifier": (_set(("shape", "verifier"), "python_exec"), "enum", ("shape", "verifier")),
+    "per_request_confidence_threshold": (_set(("confidence_threshold",), 0.9), "additionalProperties", ()),
+}
+
+RECORD_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
+    "confidence_below_zero": (_set(("verdict", "confidence"), -0.01), "minimum", ("verdict", "confidence")),
+    "confidence_above_one": (_set(("verdict", "confidence"), 1.01), "maximum", ("verdict", "confidence")),
+    "missing_verdict_confidence": (_delete(("verdict", "confidence")), "required", ("verdict",)),
+    "missing_verdict_criteria_results": (_delete(("verdict", "criteria_results")), "required", ("verdict",)),
+    "missing_verdict_approved_datasets": (_delete(("verdict", "approved_datasets")), "required", ("verdict",)),
+    "empty_criteria_results": (_set(("verdict", "criteria_results"), []), "minItems", ("verdict", "criteria_results")),
+    "criteria_results_extra_key": (_set(("verdict", "criteria_results", 0, "score"), 1), "additionalProperties", ("verdict", "criteria_results", 0)),
+    "criteria_results_empty_evidence": (_set(("verdict", "criteria_results", 0, "evidence"), ""), "minLength", ("verdict", "criteria_results", 0, "evidence")),
+    "criteria_results_non_boolean_satisfied": (_set(("verdict", "criteria_results", 0, "satisfied"), "yes"), "type", ("verdict", "criteria_results", 0, "satisfied")),
+    "unknown_outcome": (_set(("outcome",), "escalate"), "enum", ("outcome",)),
+    # RC1 (iteration-1 audit finding 1): `accept` is retired from the enum, so the
+    # gate bypass is impossible at any confidence, not merely routed around.
+    "outcome_accept_retired": (_set(("outcome",), "accept"), "enum", ("outcome",)),
+    "outcome_accept_at_full_confidence": (
+        _accept_at_full_confidence,
+        "enum",
+        ("outcome",),
+    ),
+    "malformed_approved_dataset_id": (_set(("verdict", "approved_datasets"), ["nvidia python instruct"]), "pattern", ("verdict", "approved_datasets", 0)),
+    "unknown_architect_decision": (_set(("architect_decision", "decision"), "merge"), "enum", ("architect_decision", "decision")),
+    "architect_decision_extra_key": (_set(("architect_decision", "signature"), "x"), "additionalProperties", ("architect_decision",)),
+}
+
+
+def _assert_rejected(validator: Draft202012Validator, doc: dict, name: str, keyword: str, prefix: tuple) -> None:
+    errors = list(validator.iter_errors(doc))
+    assert errors, f"{name}: the schema accepted a document it must reject"
+    for error in errors:
+        path = tuple(error.absolute_path)
+        if error.validator == keyword and path[: len(prefix)] == prefix:
+            return
+    seen = sorted({(e.validator, tuple(e.absolute_path)) for e in errors})
+    raise AssertionError(f"{name}: expected {keyword!r} anchored at {prefix}, got {seen}")
+
+
+@pytest.mark.parametrize("name", list(REQUEST_NEGATIVES))
+def test_request_negative_cases(name: str) -> None:
+    mutate, keyword, prefix = REQUEST_NEGATIVES[name]
+    doc = copy.deepcopy(VALID_REQUEST)
+    mutate(doc)
+    _assert_rejected(REQUEST_VALIDATOR, doc, name, keyword, prefix)
+
+
+@pytest.mark.parametrize("name", list(RECORD_NEGATIVES))
+def test_record_negative_cases(name: str) -> None:
+    mutate, keyword, prefix = RECORD_NEGATIVES[name]
+    doc = copy.deepcopy(VALID_RECORD)
+    mutate(doc)
+    _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
+
+
+# ---------------------------------------------------------------- semantics
+# Cross-field protocol rules (docs/HARVEST_HANDOFF.md 4.1) that JSON Schema
+# cannot express; checked on every valid record.
+
+def test_criteria_results_cover_handoff_ids_exactly_once() -> None:
+    for record in _all_valid_records():
+        declared = Counter(c["id"] for c in record["handoff"]["criteria"])
+        reported = Counter(r["criterion_id"] for r in record["verdict"]["criteria_results"])
+        assert declared == reported  # rule (a): no gaps, no duplicates
+
+
+def test_confidence_equals_satisfied_fraction() -> None:
+    for record in _all_valid_records():
+        results = record["verdict"]["criteria_results"]
+        expected = sum(1 for r in results if r["satisfied"]) / len(results)
+        assert record["verdict"]["confidence"] == pytest.approx(expected)  # rule (b)
+
+
+def test_min_test_pass_rate_never_silently_passes() -> None:
+    for record in _all_valid_records():
+        checks = {c["id"]: c["check"] for c in record["handoff"]["criteria"]}
+        for result in record["verdict"]["criteria_results"]:
+            if checks[result["criterion_id"]]["type"] != "min_test_pass_rate":
+                continue
+            # rule (c): until EXEC-1 lands, unsatisfied with verifier-unavailable evidence.
+            assert result["satisfied"] is False
+            assert "EXEC-1" in result["evidence"]
+            assert "verifier" in result["evidence"].lower()
+
+
+def test_gate_routes_records() -> None:
+    for record in _all_valid_records():
+        confidence = record["verdict"]["confidence"]
+        if confidence >= CONFIDENCE_GATE:
+            assert record["outcome"] == "pass-to-architect"  # rule (d)
+        else:
+            assert record["outcome"] in {"refine", "request-more", "exhausted", "blocked"}
+
+
+def test_gate_routing_predicate_rejects_the_bypass_shapes() -> None:
+    # RC1 (auditor finding 1): retiring `accept` removes the named escape, but the
+    # same class of bypass is any non-pass outcome at/above the gate. Rule (d) is
+    # protocol (the schema has no conditional keywords), so the predicate is
+    # exercised on constructed records: schema-legal, protocol-illegal.
+    for record in _all_valid_records():
+        assert _routes_through_the_gate(record), record["request_id"]
+    for outcome in sorted(GATE_OUTCOMES - {"pass-to-architect"}):
+        record = copy.deepcopy(VALID_RECORD)
+        record["verdict"]["confidence"] = 1.0
+        record["outcome"] = outcome
+        RECORD_VALIDATOR.validate(record)
+        assert _routes_through_the_gate(record) is False, outcome
+
+
+def test_record_fixture_sits_exactly_on_the_gate() -> None:
+    # Boundary pin: confidence 3/4 = 0.75 routes to pass-to-architect.
+    assert VALID_RECORD["verdict"]["confidence"] == CONFIDENCE_GATE
+    assert VALID_RECORD["outcome"] == "pass-to-architect"
+
+
+def test_below_gate_record_sits_below_the_gate() -> None:
+    # Mirror of the boundary pin for the < branch (FAILURE 2): rule (d)'s
+    # below-gate direction is exercised on real data, not a dead branch.
+    confidence = VALID_RECORD_BELOW_GATE["verdict"]["confidence"]
+    assert confidence < CONFIDENCE_GATE
+    assert confidence == pytest.approx(2 / 4)
+    assert VALID_RECORD_BELOW_GATE["outcome"] == "refine"
+
+
+def test_below_gate_terminal_routes_are_legal() -> None:
+    # 4.1d (option B, architect adjudication of the owner rule, 2026-12-11):
+    # exhausted/blocked are terminal routes only BELOW the gate. At/above it the
+    # pass-to-architect route is unconditional - see test_gate_routes_records,
+    # which has no exception there.
+    for outcome in ("exhausted", "blocked"):
+        record = copy.deepcopy(VALID_RECORD_BELOW_GATE)
+        record["outcome"] = outcome
+        RECORD_VALIDATOR.validate(record)
+        assert record["verdict"]["confidence"] < CONFIDENCE_GATE
+
+
+def test_approved_datasets_use_qualified_key_spelling() -> None:
+    for record in _all_valid_records():
+        for dataset in record["verdict"]["approved_datasets"]:
+            assert QUALIFIED_KEY.fullmatch(dataset), dataset  # rule (e), spelling part
+
+
+def test_approved_datasets_allow_empty() -> None:
+    # Schema-level only: the verdict may carry an empty approval list (an
+    # unapproved or return-for-archival outcome). On a `submit` ruling it is
+    # incoherent - see test_submit_with_no_approvals_fails_the_semantic_check.
+    record = copy.deepcopy(VALID_RECORD)
+    record["verdict"]["approved_datasets"] = []
+    RECORD_VALIDATOR.validate(record)
+
+
+def test_architect_decision_uses_owner_vocabulary() -> None:
+    for record in _all_valid_records():
+        decision = record.get("architect_decision")
+        if decision is not None:  # rule (f)
+            assert decision["decision"] in {"submit", "return-for-archival"}
+            assert decision["decided_at"]
+            assert "pass-to-architect" == record["outcome"]
+
+
+def test_architect_decision_enum_is_owner_vocabulary() -> None:
+    # RC3 / iter-1 M8: pin the schema enum ITSELF, not a hard-coded set —
+    # narrowing it to ["submit"] must fail this suite.
+    enum = ATTEMPT_SCHEMA["properties"]["architect_decision"]["properties"]["decision"]["enum"]
+    assert set(enum) == {"submit", "return-for-archival"}
+
+
+def test_return_for_archival_variant_validates() -> None:
+    # RC3: exercise the second ruling. return-for-archival is a legal
+    # architect_decision on a pass-to-architect record (4.1f); the second
+    # variant is validated through the schema, so M8-class enum narrowing fails.
+    record = copy.deepcopy(VALID_RECORD)
+    record["architect_decision"] = {
+        "decision": "return-for-archival",
+        "decided_at": "2026-12-11T12:40:05Z",
+        "reason": "Sample review found off-target rows; returned for archival.",
+    }
+    RECORD_VALIDATOR.validate(record)
+    assert record["architect_decision"]["decision"] == "return-for-archival"
+    assert record["outcome"] == "pass-to-architect"
+
+
+def test_criteria_ids_unique() -> None:
+    ids = [c["id"] for c in VALID_REQUEST["criteria"]]
+    assert len(ids) == len(set(ids))
+
+
+# -------------------------------------- iteration 3: gate-vocabulary doc + pins
+# The auditor's two material findings (CA-SCHEMA-1 iteration 1-2 audit: F1 the
+# ungoverned `accept` outcome, F2 the unpinned rule-(d) prose) plus the promoted
+# observations RC3-RC6.
+
+
+def test_outcome_enum_has_retired_accept() -> None:
+    # RC1: pin the SCHEMA enum itself (the iteration-2 RC3/M8 lesson). A retained
+    # `accept` is legal at any confidence - the gate bypass the auditor proved -
+    # so re-adding it must fail this suite, not only the outcome_accept_* negatives.
+    enum = ATTEMPT_SCHEMA["properties"]["outcome"]["enum"]
+    assert "accept" not in enum
+    assert set(enum) == GATE_OUTCOMES
+    assert len(enum) == len(set(enum)) == 5
+
+
+def test_handoff_doc_documents_the_outcome_enum() -> None:
+    # RC1: 4.1 documents the vocabulary and the dated retirement, and the documented
+    # list is compared against the schema enum (not a literal), so prose and schema
+    # cannot drift apart silently in either direction.
+    doc = _norm(HANDOFF_DOC.read_text(encoding="utf-8"))
+    enum = ATTEMPT_SCHEMA["properties"]["outcome"]["enum"]
+    assert f"The `outcome` enum is exactly `{' | '.join(enum)}`" in doc
+    assert (
+        "*(Retired 2026-12-11, CA-SCHEMA-1 iteration 3: the legacy `accept` value "
+        "is removed." in doc
+    )
+    assert '"accept"' not in _norm(_gate_block())  # no accept route in the gate block
+
+
+def test_handoff_doc_gate_block_routes_the_gate() -> None:
+    # RC2 (audit F2): extract the 4.1 gate-routing block and pin its route lines,
+    # tolerant of whitespace/re-wrapping but not of a changed route.
+    segments = _route_segments(_gate_block())
+    assert set(segments) == {"GE", "LT"}, segments
+    above = segments["GE"].lower()
+    below = segments["LT"].lower()
+    assert "pass-to-architect" in above  # the only >= 0.75 route
+    assert "submit" in above and "return-for-archival" in above  # the architect rules
+    for rival in ("refine", "request-more", "exhausted", "blocked", "accept"):
+        assert rival not in above, f"the >= 0.75 route drifted to {rival!r}: {above!r}"
+    for required in ("refine", "request-more", "exhausted", "blocked"):
+        assert required in below, f"4.1 lost the below-gate route {required!r}: {below!r}"
+    assert "pass-to-architect" not in below  # terminal routes stay below the gate
+
+
+def test_handoff_doc_rule_d_prose_states_the_one_rule() -> None:
+    # RC2: both prose statements of rule (d) are pinned next to the block, so the
+    # paragraph that iteration 1 failed on cannot be rewritten in place.
+    doc = _norm(HANDOFF_DOC.read_text(encoding="utf-8")).lower()
+    assert "the route to `pass-to-architect` is **unconditional**" in doc
+    assert "`exhausted` and `blocked` are terminal routes **below the gate**" in doc
+    assert "routes the outcome to `pass-to-architect` unconditionally; below the gate" in doc
+    assert "exhausted/blocked terminal only there" in doc
+    assert doc.count("this is the one rule (d)") == 1
+
+
+def test_handoff_docs_carry_no_inverse_gate_route() -> None:
+    # RC2 (iteration-1 FAILURE 1, re-armed by the auditor's mutation): the
+    # contradicted phrase stays out of both normative docs.
+    for path in (HANDOFF_DOC, CONTRACT_DOC):
+        text = _norm(path.read_text(encoding="utf-8")).lower()
+        for phrase in INVERSE_GATE_PHRASES:
+            assert phrase not in text, f"{path.name} reintroduced {phrase!r}"
+
+
+def test_accepted_equals_the_gate_judgement() -> None:
+    # RC4 (audit F4): the triple is defined in 4.1 and pinned here - `accepted` is
+    # the suitability judgement, `outcome` only says who decides next.
+    for record in _all_valid_records():
+        judgement = True
+        assert record["verdict"]["accepted"] is judgement, record["request_id"]
+    assert VALID_RECORD["verdict"]["accepted"] is True  # exactly on the gate
+    assert VALID_RECORD_BELOW_GATE["verdict"]["accepted"] is False
+
+
+def test_submit_rules_name_at_least_one_approved_dataset() -> None:
+    # RC3 (audit F3): the 4.1f coupling, on every valid record - and the record set
+    # must actually contain a submission for the pin to mean anything.
+    submissions = [
+        record
+        for record in _all_valid_records()
+        if (record.get("architect_decision") or {}).get("decision") == "submit"
+    ]
+    assert submissions, "no submit ruling is exercised by the valid record set"
+    for record in _all_valid_records():
+        assert _submit_rule_names_an_approved_dataset(record), record["request_id"]
+
+
+def test_submit_with_no_approvals_fails_the_semantic_check() -> None:
+    # RC3: the constructed incoherent variant. The schema still accepts it (it has
+    # no conditional keywords, 4.1 "Protocol rules"), which is exactly why this is
+    # protocol; the semantic check rejects it, and return-for-archival keeps []
+    # coherent (nothing is routed downstream).
+    record = copy.deepcopy(VALID_RECORD)
+    record["verdict"]["approved_datasets"] = []
+    assert record["architect_decision"]["decision"] == "submit"
+    RECORD_VALIDATOR.validate(record)
+    assert _submit_rule_names_an_approved_dataset(record) is False
+    returned = copy.deepcopy(record)
+    returned["architect_decision"]["decision"] = "return-for-archival"
+    assert _submit_rule_names_an_approved_dataset(returned) is True
+
+
+def test_below_gate_fixture_exercises_the_acceptance_criteria_duality() -> None:
+    # RC6 (audit F6): the attempt-level `acceptance` floors are looser than the
+    # requirement-level `criteria` bars, so "where the two overlap, criteria is
+    # authoritative" (4) is exercised on data instead of assumed.
+    acceptance = VALID_RECORD_BELOW_GATE["handoff"]["acceptance"]
+    checks = {c["id"]: c["check"] for c in VALID_RECORD_BELOW_GATE["handoff"]["criteria"]}
+    measured = VALID_RECORD_BELOW_GATE["measured"]
+    assert acceptance["min_new_rows"] != checks["C-01"]["value"]
+    assert acceptance["max_dup_ratio"] != checks["C-02"]["value"]
+    assert measured["new_rows"] >= acceptance["min_new_rows"]  # acceptance floor met
+    assert measured["new_rows"] < checks["C-01"]["value"]  # criteria bar missed: C-01
+    assert measured["dup_ratio"] <= checks["C-02"]["value"] <= acceptance["max_dup_ratio"]
+    results = {
+        r["criterion_id"]: r["satisfied"]
+        for r in VALID_RECORD_BELOW_GATE["verdict"]["criteria_results"]
+    }
+    assert results["C-01"] is False and results["C-02"] is True
