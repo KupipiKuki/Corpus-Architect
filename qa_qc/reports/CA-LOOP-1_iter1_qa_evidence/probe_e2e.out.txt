@@ -1,0 +1,74 @@
+[PASS] P2 padded id: the SCHEMA accepts it (the documented jsonschema '$' artifact) :: jsonschema valid=True
+[PASS] P2 padded id: run exits 1 :: rc=1 stderr="error: request_id 'REQ-2026-12-11-001\\n' is not a full-match CA request id (pattern ^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$); padded ids are rejected, never i"
+[PASS] P2 padded id: the error names the full-match contract :: error: request_id 'REQ-2026-12-11-001\n' is not a full-match CA request id (pattern ^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$); padded ids are rejected, never issued (ID-LOCKSTEP-1)
+[PASS] P2 padded id: NO workspace created
+[PASS] P2 padded id: NO harvester invocation :: phases=[]
+[PASS] P2 padded id: no traceback leaked
+[PASS] P2 padded id: validate exits 1 as well :: rc=1
+[PASS] P2 invalid request: run exits 1 :: rc=1
+[PASS] P2 invalid request: no workspace
+[PASS] P2 invalid request: no invocation
+[PASS] P2 invalid request: bounded single-line error, no traceback :: error: harvest_request failed schema validation: shape/verifier: 'python_exec' is not one of ['python_ast_exec', 'python_io_exec', 'java_static', 'sympy_symbolic', 'factual_qa']
+[PASS] P1 run: exits 0 on the success path :: rc=0 out='attempt_record: attempts\\REQ-2026-12-11-001\\attempt-1\\attempt_record.json\noutcome: pass-to-architect confidence: 1.0 accepted: True' err=''
+[PASS] P4 exactly FOUR separate invocations, in order :: ['open-request', 'harvest', 'export-check', 'clear-request']
+[PASS] P4 one-action guard: <= 1 lever per invocation :: [1, 0, 1, 1]
+[PASS] P4 harvest argv carries --config/--category/--timeout/--workers :: ['--config', 'attempts/REQ-2026-12-11-001/attempt-1/categories.yaml', '--category', 'python-exercises', '--timeout', '600', '--workers', '1', '--kaggle-config', 'attempts/REQ-2026-12-11-001/attempt-1/kaggle_pins.yaml', '--discovery-config', 'attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml']
+[PASS] P4 harvest argv carries NO action lever :: ['--config', 'attempts/REQ-2026-12-11-001/attempt-1/categories.yaml', '--category', 'python-exercises', '--timeout', '600', '--workers', '1', '--kaggle-config', 'attempts/REQ-2026-12-11-001/attempt-1/kaggle_pins.yaml', '--discovery-config', 'attempts/REQ-2026-12-11-001/attempt-1/discovery.yaml']
+[PASS] DEV1 open-request carries --config + the request id :: ['--config', 'attempts/REQ-2026-12-11-001/attempt-1/categories.yaml', '--open-request', 'REQ-2026-12-11-001']
+[PASS] DEV1 clear-request carries --config + the request id :: ['--config', 'attempts/REQ-2026-12-11-001/attempt-1/categories.yaml', '--clear-request', 'REQ-2026-12-11-001']
+[PASS] P9 attempt_record.json persisted
+[PASS] P9 attempt_record.json VALIDATES against the fenced schema (no extra keys)
+[PASS] P9/DEV2 invocations.json sidecar holds the whole rail (phase+argv+exit+started+elapsed) :: ['open-request', 'harvest', 'export-check', 'clear-request']
+[PASS] P4 timing recorded: started is ISO-8601 UTC Z, elapsed_s numeric :: [('2026-12-12T22:07:39Z', 0.099), ('2026-12-12T22:07:39Z', 0.094), ('2026-12-12T22:07:39Z', 0.091), ('2026-12-12T22:07:39Z', 0.099)]
+[PASS] P9 request.json == the handoff verbatim
+[PASS] P9 qaqc_protocol.md carries every criterion id and the 0.75 gate
+[PASS] P9 lessons_learned.jsonl appended at the REQUEST level (1 line) :: C:\Users\jmc53\AppData\Local\Temp\opencode\ca-qaqc-iter1-probe\success\attempts\REQ-2026-12-11-001\lessons_learned.jsonl
+[PASS] P9 lessons entry carries ask/measured/verdict/outcome/excluded_datasets
+[PASS] P6 new_rows = train_rows + eval_rows (240+72 = 312) :: {'new_rows': 312, 'dup_ratio': 0.17894736842105263, 'providers': ['huggingface']}
+[PASS] P6 dup_ratio = 68/(68+312) :: {'new_rows': 312, 'dup_ratio': 0.17894736842105263, 'providers': ['huggingface']}
+[PASS] P6 providers = the nonzero duplicate_sources keys only :: {'new_rows': 312, 'dup_ratio': 0.17894736842105263, 'providers': ['huggingface']}
+[PASS] P7 rule (a): criteria_results covers every declared criterion exactly once :: ['C-01', 'C-02', 'C-03', 'C-04']
+[PASS] P7 all four criteria evaluated
+[PASS] P7 rule (b): confidence = satisfied/declared :: conf=1.0 satisfied=4 declared=4
+[PASS] P7 io_exec stats path: 18/20 >= 0.9 satisfied, evidence cites the numbers :: manifest executed_test_stats: 18/20 records_passed/records_attempted = 0.9 >= 0.9
+[PASS] P7 every criterion carries a non-empty evidence string
+[PASS] P8 accepted = (confidence >= 0.75 AND mechanical-pass) :: accepted=True outcome='pass-to-architect'
+[PASS] P8 approved_datasets = D1 (HARVESTED + saved>0 + ALLOWED) :: ['nvidia/python-instruct']
+[PASS] P8 architect_decision ABSENT (v1 never sets it)
+[PASS] P8 decided_at is ISO-8601 UTC :: 2026-12-12T22:07:39Z
+[PASS] P5 exit-2: exactly 3 harvest invocations (bounded D5) :: ['open-request', 'harvest', 'harvest', 'harvest', 'clear-request']
+[PASS] P5 exit-2: no export-check invocation :: ['open-request', 'harvest', 'harvest', 'harvest', 'clear-request']
+[PASS] P5 exit-2: outcome blocked, accepted false, confidence 0.0 :: {"accepted": false, "reason": "harvest refused: run lock held (exit 2) after 3 bounded attempts (D5) \u2014 retry exhausted, never a verdict from exit 2", "protocol": "attempts/REQ-2026-12-11-001/atte
+[PASS] P5 exit-2: the decisive invocation carries exit_code 2 (exit 2 is never a verdict) :: 2
+[PASS] P5 exit-2: all criteria unsatisfied (rule c: never silently passes)
+[PASS] P10 exit-2 blocked is terminal -> tombstone cleared :: ['open-request', 'harvest', 'harvest', 'harvest', 'clear-request']
+[PASS] P5 exit-2: the CLI exits 0 (the record persisted; routing is data) :: rc=0
+[PASS] P9 exit-2 record still schema-valid
+[PASS] P5 exit-2 recovers within the retry budget (2 harvests, not blocked) :: ['open-request', 'harvest', 'harvest', 'export-check', 'clear-request']
+[PASS] P5 exit-1: outcome blocked, accepted false :: blocked
+[PASS] P5 exit-1: no export-check invocation :: ['open-request', 'harvest', 'clear-request']
+[PASS] P10 exit-1 blocked is terminal -> tombstone cleared :: ['open-request', 'harvest', 'clear-request']
+[PASS] P5 exit-1: the CLI exits 0 (the record persisted) :: rc=0
+[PASS] P5/D6 export exit 3 collected, not fatal (run continues, 4 phases) :: rc=0 phases=['open-request', 'harvest', 'export-check', 'clear-request']
+[PASS] P5/D6 export exit 3: the export report is still collected into the package
+[PASS] P5/D6 export exit 3: REVIEW is owner-resolved -> mechanical pass (accepted true) :: {"accepted": true, "reason": "3/4 criteria satisfied (confidence 0.75); mechanical-pass True (export gate: 0 BLOCKED contributor(s), 1 REVIEW, 0 view failure(s))", "protocol": "attempts/REQ-2026-12-11-001/attempt-1/qaqc_
+[PASS] P8/D1 export exit 3: the REVIEW dataset is EXCLUDED from approvals :: []
+[PASS] P8/D1 the REVIEW dataset is surfaced in lessons_learned excluded_datasets :: [{'dataset_id': 'nvidia/python-instruct', 'reason': 'export verdict REVIEW (owner-resolved, D1)'}]
+[PASS] P8 below the gate -> request-more :: request-more conf=0.25
+[PASS] P8 below the gate -> accepted false
+[PASS] P10 request-more: the tombstone is LEFT OPEN (no clear-request invocation) :: ['open-request', 'harvest', 'export-check']
+[PASS] P8 source exhaustion -> outcome exhausted :: exhausted
+[PASS] P10 exhausted is terminal -> tombstone cleared
+[PASS] DEV3 confidence 1.0 with a BLOCKED contributor -> accepted FALSE :: {"accepted": false, "reason": "4/4 criteria satisfied (confidence 1.0); mechanical-pass False (export gate: 1 BLOCKED contributor(s), 0 REVIEW, 0 view failure(s))", "protocol": "attempts/REQ-2026-12-11-001/attempt-1/qaqc
+[PASS] DEV3 confidence >= 0.75 with a BLOCKED contributor -> outcome pass-to-architect (rule d) :: pass-to-architect
+[PASS] DEV3 the BLOCKED dataset is excluded from approvals :: []
+[PASS] P7 rule (c): min_test_pass_rate never silently passes without io_exec :: test-execution verifier unavailable: shape.verifier is python_ast_exec, not python_io_exec (the EXEC-1 executor); never silently passes (º4.1c)
+[PASS] P8 rule (c) boundary: 3/4 = 0.75 exactly -> pass-to-architect, accepted true :: conf=0.75 outcome='pass-to-architect' accepted=True
+[PASS] P3 generated config top level is exactly {harvester, categories} :: {'categories', 'harvester'}
+[PASS] P3 the harvester block uses exactly the accepted keys :: set()
+[PASS] P3 one category named by request.category :: ['python-exercises']
+[PASS] P3 category entry = search_query (the single search element) + modality/seq_len/verifier :: {'search_query': 'python exercises', 'modality': 'code', 'seq_len': 300, 'verifier': 'python_ast_exec'}
+[PASS] P3 output_dir/state_db live under the attempt dir :: ('attempts/REQ-2026-12-11-001/attempt-1/harvested_datasets', 'attempts/REQ-2026-12-11-001/attempt-1/harvester_state.db')
+[PASS] P3 local_llm resolved from the env fallback (D3) :: {'model': 'qa-model', 'base_url': 'http://127.0.0.1:9/v1', 'api_key': 'qa-key'}
+
+=== PROBE SUMMARY: 72 checks, 0 failed ===

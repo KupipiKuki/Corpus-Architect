@@ -39,8 +39,8 @@
         },
         "verifier": {
           "type": "string",
-          "enum": ["python_ast_exec", "java_static", "sympy_symbolic", "factual_qa"],
-          "description": "Must be one of the harvester's accepted verifier spellings."
+          "enum": ["python_ast_exec", "python_io_exec", "java_static", "sympy_symbolic", "factual_qa"],
+          "description": "Must be one of the harvester's accepted verifier spellings. python_io_exec added under CA-LOOP-1 D2 (the verified CA-HV divergence: the harvester's VERIFIER_STRATEGIES carries the EXEC-1B io_exec executor, opt-in only)."
         }
       }
     },

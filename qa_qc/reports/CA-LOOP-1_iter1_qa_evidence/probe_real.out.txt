@@ -1,0 +1,16 @@
+[PASS] P3 the REAL harvester validate_config ACCEPTS the generated config
+[PASS] P3 the wrapper's mirrored CONFIG_HARVESTER_KEYS == the real registry
+[PASS] P3 the wrapper's mirrored CONFIG_CATEGORY_KEYS == the real registry
+[PASS] P3 the wrapper's mirrored CONFIG_LOCAL_LLM_KEYS == the real registry
+[PASS] P4 the wrapper's ACTION_LEVERS mirror == the real _ACTION_LEVERS
+[PASS] P3 the generated category's verifier is an accepted real spelling :: python_io_exec
+[PASS] DEV1 the REAL harvester accepts --config <generated> --open-request <id> (rc 0) :: rc=0 err=''
+[PASS] DEV1 the tombstone state DB is the GENERATED one (under the attempt dir) :: C:\Users\jmc53\AppData\Local\Temp\opencode\ca-qaqc-iter1-probe2\attempt-1\harvester_state.db
+[PASS] DEV1 the tombstone row landed in the generated state DB :: [('REQ-2026-12-11-001',)]
+[PASS] DEV1 the REAL harvester accepts --config <generated> --clear-request <id> (rc 0) :: rc=0 err=''
+[PASS] DEV1 the tombstone is gone after the clear :: []
+[PASS] P2 the REAL harvester refuses a newline-padded request id (fullmatch net) :: rc=1
+[PASS] P4 the REAL harvester's one-action guard refuses two levers (the rail must stay split) :: rc=1 err='Traceback (most recent call last):\n  File "C:\\Git\\Dataset Harvester\\gemma_dataset_harvester.py", line 13525, in <module>\n    main()\n    ~~~~^^\n  File "C:\\Git\\Dataset Harvester\\gemma_dataset_harvester.'
+[PASS] P4 the REAL harvester refuses a harvest knob beside an action lever :: rc=1 err='Traceback (most recent call last):\n  File "C:\\Git\\Dataset Harvester\\gemma_dataset_harvester.py", line 13525, in <module>\n    main()\n    ~~~~^^\n  File "C:\\Git\\Dataset Harvester\\gemma_dataset_harvester.'
+
+=== PROBE2 SUMMARY: 14 checks, 0 failed ===

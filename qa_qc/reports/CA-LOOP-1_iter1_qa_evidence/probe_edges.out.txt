@@ -1,0 +1,17 @@
+[PASS] EDGE harvest exit 0 with NO manifest -> the record still persists and is schema-valid :: rc=0 outcome='blocked' reason='harvest exited 0 but no harvest_manifest.json was produced ù no package'
+[PASS] EDGE harvest exit 0 with NO manifest -> the export-check still ran, the tombstone cleared :: ['open-request', 'harvest', 'export-check', 'clear-request']
+[PASS] EDGE harvest exit 0 with NO manifest -> no criterion silently passes
+[PASS] EDGE unresolved local_llm -> exit 1 with a bounded error :: rc=1 err='error: local_llm unresolved: supply --llm-config (YAML model/base_url/api_key) or CA_LLM_MODEL/CA_LLM_BASE_URL (design D3)'
+[PASS] EDGE unresolved local_llm -> NO workspace created
+[PASS] EDGE unresolved local_llm -> NO harvester invocation
+[PASS] EDGE --llm-config file wins over the env fallback (D3) :: {'model': 'file-model', 'base_url': 'http://file:9/v1', 'api_key': 'k'}
+[PASS] EDGE --attempt 3 -> attempt-3 dir, record attempt=3 :: rc=0 attempt=3
+[PASS] EDGE --attempt 3 -> the lessons land at the REQUEST level (one shared jsonl)
+[PASS] EDGE absolute workspace.request_dir -> bounded refusal, exit 1 :: rc=1 err="error: workspace.request_dir must be a relative path under the working directory, got 'C:/tmp/absolute'"
+[PASS] EDGE a missing request file -> bounded refusal, exit 1, no traceback :: rc=1 err="error: request file could not be read: [Errno 2] No such file or directory: 'C:\\\\Users\\\\jmc53\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\ca-qaqc-iter1-probe3\\\\nope.json'"
+[PASS] EDGE one real view failure -> mechanical-pass FALSE (the count may be doubled, the verdict is not) :: 3/4 criteria satisfied (confidence 0.75); mechanical-pass False (export gate: 0 BLOCKED contributor(s), 0 REVIEW, 2 view failure(s))
+      (mechanical note as recorded: 3/4 criteria satisfied (confidence 0.75); mechanical-pass False (export gate: 0 BLOCKED contributor(s), 0 REVIEW, 2 view failure(s)))
+[PASS] EDGE --version exits 0 and prints the version :: rc=0 out='corpus-architect 0.1.0'
+[PASS] FENCE importing the CA package never pulls in the harvester :: False
+
+=== PROBE3 SUMMARY: 14 checks, 0 failed ===

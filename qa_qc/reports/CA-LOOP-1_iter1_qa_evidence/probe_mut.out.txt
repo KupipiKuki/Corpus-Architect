@@ -1,0 +1,39 @@
+=== Q1_rule_c_silently_passes === rule (c): min_test_pass_rate silently passes without the io_exec verifier
+    FAILED tests/test_cli_wrapper.py::test_min_test_pass_rate_non_io_exec_never_silently_passes
+    FAILED tests/test_cli_wrapper.py::test_confidence_boundary_075_routes_pass_to_architect
+    2 failed, 113 passed in 10.78s
+    caught (suite exit 1)
+=== Q2_retry_budget_removed === D5: the bounded exit-2 retry budget is removed
+    FAILED tests/test_cli_wrapper.py::test_exit2_bounded_retry_then_blocked - ass...
+    FAILED tests/test_cli_wrapper.py::test_exit2_recovers_within_retry_budget - A...
+    2 failed, 113 passed in 10.45s
+    caught (suite exit 1)
+=== Q3_fullmatch_disabled === ID-LOCKSTEP: the full-match id check becomes a prefix match
+    FAILED tests/test_cli_wrapper.py::test_padded_request_id_rejected_loudly[\n]
+    FAILED tests/test_cli_wrapper.py::test_cli_run_padded_id_no_workspace_no_invocation
+    2 failed, 113 passed in 11.19s
+    caught (suite exit 1)
+=== Q4_accepted_drops_mechanical_pass === P8/D6: accepted ignores the mechanical export-gate pass
+    FAILED tests/test_cli_wrapper.py::test_mechanical_fail_blocked_export_falsifies_accepted
+    FAILED tests/test_cli_wrapper.py::test_view_failures_fail_mechanical_pass - a...
+    2 failed, 113 passed in 10.54s
+    caught (suite exit 1)
+=== Q5_d1_approves_review === D1: REVIEW datasets are approved instead of excluded
+    FAILED tests/test_cli_wrapper.py::test_export_exit3_collected_not_fatal - Ass...
+    FAILED tests/test_cli_wrapper.py::test_d1_approvals_harvested_saved_allowed_only
+    2 failed, 113 passed in 10.47s
+    caught (suite exit 1)
+=== Q6_tombstone_never_cleared === P10: the tombstone is never cleared on a terminal outcome
+    FAILED tests/test_cli_wrapper.py::test_four_invocations_in_order_with_recorded_argv
+    FAILED tests/test_cli_wrapper.py::test_exit2_bounded_retry_then_blocked - Ass...
+    FAILED tests/test_cli_wrapper.py::test_exit1_blocked_terminal - AssertionErro...
+    FAILED tests/test_cli_wrapper.py::test_tombstone_cleared_on_terminal_left_open_on_request_more
+    4 failed, 111 passed in 8.54s
+    caught (suite exit 1)
+=== Q7_measurement_drops_eval_rows === P6: new_rows omits the eval rows
+    FAILED tests/test_cli_wrapper.py::test_measurement_from_manifest - assert 241...
+    FAILED tests/test_cli_wrapper.py::test_lessons_learned_appends_per_attempt - ...
+    2 failed, 113 passed in 10.68s
+    caught (suite exit 1)
+
+=== MUTATION SUMMARY: 7 mutations, 0 survivors ===

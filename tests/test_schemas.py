@@ -272,6 +272,33 @@ def test_doc_record_example_validates() -> None:
     assert record["handoff"] == _doc_example(REQUEST_HEADING)
 
 
+# ------------------------------------- CA-LOOP-1 P11 (design D2): enum fix
+def test_python_io_exec_verifier_validates() -> None:
+    # D2 positive test: the verified CA<->HV divergence is closed — the
+    # harvester's VERIFIER_STRATEGIES carries python_io_exec (the EXEC-1B
+    # opt-in io_exec executor, reference gemma_dataset_harvester.py:3776-
+    # 3782), so a request asking for it validates. Additive only.
+    doc = copy.deepcopy(VALID_REQUEST)
+    doc["shape"]["verifier"] = "python_io_exec"
+    REQUEST_VALIDATOR.validate(doc)
+
+
+def test_verifier_enum_pins_the_harvester_accepted_spellings() -> None:
+    # Pin the SCHEMA enum itself, not a hard-coded literal elsewhere: the
+    # four original spellings plus the D2 addition, nothing invented. The
+    # unknown_verifier negative still uses a genuinely unknown name.
+    enum = REQUEST_SCHEMA["properties"]["shape"]["properties"]["verifier"]["enum"]
+    assert set(enum) == {
+        "python_ast_exec",
+        "python_io_exec",
+        "java_static",
+        "sympy_symbolic",
+        "factual_qa",
+    }
+    assert "python_exec" not in enum
+    assert "io_exec" not in enum  # the internal strategy name is not an accepted spelling
+
+
 # ---------------------------------------------------------------- negatives
 
 Mutator = Callable[[dict], None]

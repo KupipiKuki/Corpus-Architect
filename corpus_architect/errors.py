@@ -1,0 +1,28 @@
+"""Typed, operator-bounded errors for the Corpus Architect CLI wrapper.
+
+Every failure the wrapper surfaces to an operator is one of these; the CLI
+turns them into a single bounded "error: ..." line and exit 1 — never a
+traceback, never an unbounded repr (the harvester's bounded-error idiom).
+"""
+
+from __future__ import annotations
+
+
+class CorpusArchitectError(Exception):
+    """Base for operator-visible failures. The raiser bounds the message."""
+
+
+class RequestError(CorpusArchitectError):
+    """The harvest request file is missing, unreadable, or invalid (P2)."""
+
+
+class LlmConfigError(CorpusArchitectError):
+    """local_llm could not be resolved from --llm-config / env (design D3)."""
+
+
+class WorkspaceError(CorpusArchitectError):
+    """The attempt workspace could not be prepared."""
+
+
+class RecordError(CorpusArchitectError):
+    """The attempt record failed schema validation before persistence (P9)."""

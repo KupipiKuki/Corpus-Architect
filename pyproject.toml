@@ -7,7 +7,13 @@ name = "corpus-architect"
 version = "0.1.0"
 description = "Corpus Architect: harvest handoff contract, request/verdict schemas, and validation tests."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "jsonschema>=4,<5",
+    "PyYAML>=6",
+]
+
+[project.scripts]
+corpus-architect = "corpus_architect.cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -17,5 +23,5 @@ dev = [
 ]
 
 [tool.setuptools]
-# Schemas, docs, and tests are data - there is no importable package yet.
-packages = []
+# CA-LOOP-1: the CLI-wrapper v1 package. Schemas, docs, and tests are data.
+packages = ["corpus_architect"]
