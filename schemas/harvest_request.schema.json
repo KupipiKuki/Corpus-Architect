@@ -10,7 +10,7 @@
     "request_id": {
       "type": "string",
       "pattern": "^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$",
-      "description": "Stable identity minted by the Corpus Architect."
+      "description": "Stable identity minted by the Corpus Architect. FULL-STRING contract (ID-LOCKSTEP-1, 2026-12-12): the id must match this pattern as the entire string - no leading/trailing whitespace and no trailing newline. The pattern keeps its ECMA-portable `$` anchors (ECMA `$` is end-of-input, rejecting a newline). Known artifact: the Python jsonschema library evaluates `$` with Python-re semantics, which accept ONE trailing newline, so schema validation alone does NOT enforce the full-match contract. The harvester enforces re.fullmatch as the safety net (a newline-carrying id is refused before any state is written); the CA implementation MUST enforce full-match (e.g. Python re.fullmatch) or normalize ids before issuing them."
     },
     "category": {
       "type": "string",

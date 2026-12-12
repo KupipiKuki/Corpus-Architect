@@ -373,6 +373,86 @@ def test_record_negative_cases(name: str) -> None:
     _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
 
 
+# ------------------------------------- ID-LOCKSTEP-1: request_id full-match
+# Cross-repo lockstep with the Dataset Harvester (TOMB-1 auditor finding 1,
+# owner direction 2026-12-12). The schema pattern STAYS the ECMA-portable
+# shared spelling (`$` anchors; in ECMA, `$` means end-of-input and rejects a
+# trailing newline). The full-string requirement is a documented CONTRACT
+# (docs/HARVEST_HANDOFF.md 2; the schema description) enforced by the
+# harvester's re.fullmatch - tombstone rows are created there. Python differs
+# from ECMA: `$` inside re.match accepts ONE trailing newline, and jsonschema
+# evaluates `pattern` with Python re - so the library ACCEPTS a newline-padded
+# id that the contract forbids. These tests pin BOTH behaviors: the intent
+# (Python re.fullmatch rejects the newline id, plain id accepted) and the
+# known jsonschema artifact (it accepts the newline id), so a future
+# jsonschema that tightens `$` fails the artifact pin instead of silently
+# changing validation semantics.
+
+REQUEST_ID_PATTERN = REQUEST_SCHEMA["properties"]["request_id"]["pattern"]
+PLAIN_RID = VALID_REQUEST["request_id"]
+NEWLINE_RID = PLAIN_RID + "\n"
+
+
+def test_request_id_pattern_is_the_shared_ecma_spelling() -> None:
+    # B1/C1: the pattern is the literal shared contract string, anchored
+    # with `$` (NOT `\Z`) - byte-identical to the harvester's
+    # _REQUEST_ID_PATTERN. Tightening it here would break ECMA portability
+    # (the architect's binding design decision) and the lockstep.
+    assert REQUEST_ID_PATTERN == "^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$"
+
+
+def test_request_id_full_match_intent() -> None:
+    # B2 intent pin: the CONTRACT is full-string. The plain id matches;
+    # every padded shape - trailing newline (the finding-1 shape), double
+    # newline, CRLF, space, tab, leading whitespace, embedded newline -
+    # fails Python re.fullmatch.
+    assert re.fullmatch(REQUEST_ID_PATTERN, PLAIN_RID)
+    for rejected in (
+        NEWLINE_RID,
+        PLAIN_RID + "\n\n",
+        PLAIN_RID + "\r\n",
+        PLAIN_RID + " ",
+        PLAIN_RID + "\t",
+        " " + PLAIN_RID,
+        "\n" + PLAIN_RID,
+        PLAIN_RID[:10] + "\n" + PLAIN_RID[10:],  # embedded newline
+    ):
+        assert re.fullmatch(REQUEST_ID_PATTERN, rejected) is None, rejected
+
+
+def test_jsonschema_dollar_artifact_accepts_the_newline_id() -> None:
+    # B2 artifact pin (the known divergence): jsonschema 4.26.0 evaluates
+    # the ECMA-`$` pattern with Python re, so "...\n" is ACCEPTED while the
+    # full-match contract rejects it. Pinning the acceptance is deliberate:
+    # if a future jsonschema tightens `$` to end-of-input, this test fails
+    # and the contract note is re-reviewed rather than silently outdated.
+    doc = copy.deepcopy(VALID_REQUEST)
+    doc["request_id"] = NEWLINE_RID
+    assert list(REQUEST_VALIDATOR.iter_errors(doc)) == []
+    # Control: the artifact is newline-specific, not a broken pattern -
+    # padded/garbage shapes that Python re rejects are rejected at the
+    # `pattern` keyword through jsonschema too.
+    for bad in (PLAIN_RID + " ", " " + PLAIN_RID, PLAIN_RID + "1"):
+        doc = copy.deepcopy(VALID_REQUEST)
+        doc["request_id"] = bad
+        errors = list(REQUEST_VALIDATOR.iter_errors(doc))
+        assert errors and all(e.validator == "pattern" for e in errors), bad
+
+
+def test_harvest_request_schema_description_states_the_full_match_contract() -> None:
+    # B1: the contract lives in the schema itself - a description carrying
+    # the full-string rule, the harvester fullmatch safety net, and the
+    # jsonschema `$` artifact naming. Loose (whitespace-normalised) so the
+    # prose can be re-wrapped but not vacated.
+    description = " ".join(
+        REQUEST_SCHEMA["properties"]["request_id"]["description"].split()
+    ).lower()
+    assert "full-string contract" in description
+    assert "id-lockstep-1" in description
+    assert "jsonschema" in description and "artifact" in description
+    assert "harvester" in description and "fullmatch" in description
+
+
 # ---------------------------------------------------------------- semantics
 # Cross-field protocol rules (docs/HARVEST_HANDOFF.md 4.1) that JSON Schema
 # cannot express; checked on every valid record.

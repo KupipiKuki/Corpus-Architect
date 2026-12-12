@@ -86,6 +86,19 @@ its schema — the field set is designed to survive that transition.
 }
 ```
 
+**`request_id` full-match contract (ID-LOCKSTEP-1, 2026-12-12).** The id must
+match `^REQ-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{3}$` as the **full string** — no
+leading/trailing whitespace, no trailing newline. The schema keeps the
+ECMA-portable `$` anchors (ECMA `$` is end-of-input). Known artifact: the
+Python `jsonschema` library evaluates the pattern with Python `re`, whose `$`
+accepts one trailing newline, so schema validation alone does not enforce the
+contract (pinned by `tests/test_schemas.py`). The harvester enforces
+`re.fullmatch` as the safety net — a newline-carrying id is refused loudly
+before any state is written and can never strand a request tombstone row
+(TOMB-1 finding 1). The CA implementation MUST enforce full-match or normalize
+ids before issuing; the two repos keep this pattern byte-identical in
+lockstep.
+
 ## 3. Mapping to the harvester
 
 ### 3.1 Category config (generated `categories.yaml`)
