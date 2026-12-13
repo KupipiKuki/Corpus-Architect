@@ -1,0 +1,121 @@
+BASE test functions: 80
+NEW  test functions: 83
+
+ADDED (3):
+  + _assert_exact_rejections
+  + test_j1_failed_judge_shape_validates
+  + test_single_sided_proposals_validate
+REMOVED (0):
+CHANGED, AST (docstrings stripped) (2):
+  ~ test_assessed_true_iff_judge_model_and_score_present
+  ~ test_score_is_none_iff_judge_model_is_none
+UNCHANGED: 78 functions
+
+test_ functions base=59 new=61 (delta=+2)
+
+NaN test test_nan_score_is_schema_legal_but_rejected_by_the_finite_predicate: byte-identical source segment = True (base line 1184 -> new line 1296)
+
+=========== source diff (docstrings shown) for test_assessed_true_iff_judge_model_and_score_present ===========
+--- base/test_assessed_true_iff_judge_model_and_score_present
++++ new/test_assessed_true_iff_judge_model_and_score_present
+@@ -4,7 +4,8 @@
+         if review is not None:
+             assert _assessed_review_is_conclusive(review), record["request_id"]
+     # Coherent positive (both directions of the iff): the inconclusive shape
+-    # - assessed False with the null pair - satisfies the predicate too.
++    # - assessed False with the null pair - satisfies the predicate too, and
++    # the overlay (part 2) accepts it.
+     inconclusive = {
+         "assessed": False,
+         "judge_model": None,
+@@ -14,20 +15,32 @@
+         "reviewed_at": "2026-12-13T11:05:00Z",
+     }
+     assert _assessed_review_is_conclusive(inconclusive)
+-    # Schema-legal COUNTER-WITNESS (audit finding 2): assessed True with a
+-    # null judge AND a null score validates (the nullable types and
+-    # minItems: 0 accept it) while the predicate rejects it.
++    # COUNTER-WITNESS, REWRITTEN by CA-V2-SCHEMA-OVERLAY (was: schema-legal,
++    # predicate-rejected): assessed True with a null judge AND a null score is
++    # now REJECTED - exactly two `type` errors, one per violated property,
++    # pinned at the full instance path (the allOf then-clause reports the
++    # inner keyword at the property). The predicate assert stays as the
++    # reader-side belt.
+     record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+     record["suitability_review"]["judge_model"] = None
+     record["suitability_review"]["score"] = None
+     assert record["suitability_review"]["assessed"] is True
+-    RECORD_VALIDATOR.validate(record)
++    _assert_exact_rejections(
++        RECORD_VALIDATOR, record, "assessed_true_null_pair",
++        {("type", ("suitability_review", "judge_model")),
++         ("type", ("suitability_review", "score"))},
++    )
+     assert _assessed_review_is_conclusive(record["suitability_review"]) is False
+-    # Converse incoherence: assessed False with a conclusive non-null pair is
+-    # likewise schema-legal and predicate-rejected.
++    # Converse incoherence, likewise flipped from validate() to rejection:
++    # assessed False with a conclusive non-null pair violates the second
++    # if/then at both properties.
+     record = copy.deepcopy(VALID_RECORD)
+     review = copy.deepcopy(VALID_RECORD_SUITABILITY["suitability_review"])
+     review["assessed"] = False
+     record["suitability_review"] = review
+-    RECORD_VALIDATOR.validate(record)
++    _assert_exact_rejections(
++        RECORD_VALIDATOR, record, "assessed_false_conclusive_pair",
++        {("type", ("suitability_review", "judge_model")),
++         ("type", ("suitability_review", "score"))},
++    )
+     assert _assessed_review_is_conclusive(review) is False
+
+=========== source diff (docstrings shown) for test_score_is_none_iff_judge_model_is_none ===========
+--- base/test_score_is_none_iff_judge_model_is_none
++++ new/test_score_is_none_iff_judge_model_is_none
+@@ -3,11 +3,41 @@
+         review = record.get("suitability_review")
+         if review is not None:
+             assert _score_nullity_matches_judge(review), record["request_id"]
+-    # Schema-legal incoherent shapes: JSON Schema has no cross-field condition
+-    # here, so the semantic check rejects what the validator accepts.
+-    for judge, score in ((None, 0.62), ("google/gemini-3-flash", None)):
++    # CA-V2-SCHEMA-OVERLAY: the single-sided-null shapes are NO LONGER
++    # schema-legal - the top-level allOf rejects each at `type` on exactly the
++    # violated property. The former assertion here was RECORD_VALIDATOR.validate
++    # (schema-legal, predicate-rejected); it now pins the rejection, and the
++    # predicate assert stays as the reader-side belt (CA-V2-JUDGE mirrors it).
++    for judge, score, path in (
++        (None, 0.62, ("suitability_review", "judge_model")),  # assessed True base
++        ("google/gemini-3-flash", None, ("suitability_review", "score")),
++    ):
+         record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+         record["suitability_review"]["judge_model"] = judge
+         record["suitability_review"]["score"] = score
+-        RECORD_VALIDATOR.validate(record)
++        assert record["suitability_review"]["assessed"] is True
++        _assert_exact_rejections(
++            RECORD_VALIDATOR, record, f"assessed_true_single_null_{path[-1]}",
++            {("type", path)},
++        )
+         assert _score_nullity_matches_judge(record["suitability_review"]) is False
++    # The assessed-false side likewise: a single-sided non-null violates the
++    # second if/then at exactly that property's `type`.
++    for judge, score, path in (
++        ("google/gemini-3-flash", None, ("suitability_review", "judge_model")),
++        (None, 0.62, ("suitability_review", "score")),
++    ):
++        record = copy.deepcopy(VALID_RECORD_SUITABILITY)
++        record["suitability_review"] = {
++            "assessed": False,
++            "judge_model": judge,
++            "score": score,
++            "aspects": [],
++            "sampled": [],
++            "reviewed_at": "2026-12-13T11:05:00Z",
++        }
++        _assert_exact_rejections(
++            RECORD_VALIDATOR, record, f"assessed_false_single_nonnull_{path[-1]}",
++            {("type", path)},
++        )
++        assert _score_nullity_matches_judge(record["suitability_review"]) is False
+

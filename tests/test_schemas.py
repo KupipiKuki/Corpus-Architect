@@ -30,9 +30,22 @@ repeat sweep leaves only the two harmless survivors (aspects `minItems: 0` has
 no effect; the proposed_shape.verifier `type` is guarded by its enum). These
 are regression pins: the base schema already rejects every mutated record. Two
 new semantic pins cover the auditor's findings 2 and 3: `assessed` is True iff
-judge_model and score are non-null (schema-legal counter-witness included),
-and a non-null score must be FINITE (a schema-legal NaN is rejected only by
-the predicate; the future writer must serialize with allow_nan=False).
+judge_model and score are non-null (the counter-witnesses were schema-legal
+then - CA-V2-SCHEMA-OVERLAY flipped them to rejection, see below), and a
+non-null score must be FINITE (a schema-legal NaN is rejected only by the
+predicate; the future writer must serialize with allow_nan=False).
+
+CA-V2-SCHEMA-OVERLAY (2026-12-13, auditor overlay ruling adopted): the
+suitability coupling became STRUCTURAL - a top-level allOf if/then overlay in
+attempt_record.schema.json rejects every incoherent assessed/judge_model/score
+shape (assessed true with a null pair, assessed false with a non-null pair,
+and the single-sided variants) at `type` on the violated property, pinned by
+the rewritten counter-witness halves with the FULL error set. The predicates
+remain as the reader-side belt. The J1 failed-judge shape (assessed false,
+null pair, one judge_error aspect) and the empty-lists inconclusive shape
+validate - the overlay does not touch aspects/sampled. NaN stays schema-legal
+(the bounds cannot reject it); the finite-score test is unchanged. Also added:
+the two single-sided refine_proposal positives (search-only, shape-only).
 
 Document: section 4.1's normative prose is pinned too (the gate-routing block,
 rule (d)'s sentences, the documented outcome vocabulary, and the absence of the
@@ -454,6 +467,19 @@ def _assert_rejected(validator: Draft202012Validator, doc: dict, name: str, keyw
             return
     seen = sorted({(e.validator, tuple(e.absolute_path)) for e in errors})
     raise AssertionError(f"{name}: expected {keyword!r} anchored at {prefix}, got {seen}")
+
+
+def _assert_exact_rejections(
+    validator: Draft202012Validator, doc: dict, name: str, expected: set[tuple[str, tuple]]
+) -> None:
+    """CA-V2-SCHEMA-OVERLAY: the rejection form for the now-structural coupling
+    shapes. Unlike _assert_rejected (>= 1 anchored error), this pins the FULL
+    error set: every rejection at its keyword and complete instance path, and
+    nothing else - the allOf overlay must add exactly the expected type errors."""
+    errors = {(error.validator, tuple(error.absolute_path)) for error in validator.iter_errors(doc)}
+    assert errors == expected, (
+        f"{name}: expected exactly {sorted(map(repr, expected))}, got {sorted(map(repr, errors))}"
+    )
 
 
 @pytest.mark.parametrize("name", list(REQUEST_NEGATIVES))
@@ -1054,7 +1080,9 @@ def test_refine_proposal_negative_cases(name: str) -> None:
 
 
 def _score_nullity_matches_judge(review: dict) -> bool:
-    """Pin (a): score is None iff judge_model is None. Protocol, not schema."""
+    """Pin (a): score is None iff judge_model is None. Since
+    CA-V2-SCHEMA-OVERLAY the coupling is also schema-structural (top-level
+    allOf), so this predicate is the READER-SIDE BELT, not the only line."""
     return (review["score"] is None) == (review["judge_model"] is None)
 
 
@@ -1063,13 +1091,43 @@ def test_score_is_none_iff_judge_model_is_none() -> None:
         review = record.get("suitability_review")
         if review is not None:
             assert _score_nullity_matches_judge(review), record["request_id"]
-    # Schema-legal incoherent shapes: JSON Schema has no cross-field condition
-    # here, so the semantic check rejects what the validator accepts.
-    for judge, score in ((None, 0.62), ("google/gemini-3-flash", None)):
+    # CA-V2-SCHEMA-OVERLAY: the single-sided-null shapes are NO LONGER
+    # schema-legal - the top-level allOf rejects each at `type` on exactly the
+    # violated property. The former assertion here was RECORD_VALIDATOR.validate
+    # (schema-legal, predicate-rejected); it now pins the rejection, and the
+    # predicate assert stays as the reader-side belt (CA-V2-JUDGE mirrors it).
+    for judge, score, path in (
+        (None, 0.62, ("suitability_review", "judge_model")),  # assessed True base
+        ("google/gemini-3-flash", None, ("suitability_review", "score")),
+    ):
         record = copy.deepcopy(VALID_RECORD_SUITABILITY)
         record["suitability_review"]["judge_model"] = judge
         record["suitability_review"]["score"] = score
-        RECORD_VALIDATOR.validate(record)
+        assert record["suitability_review"]["assessed"] is True
+        _assert_exact_rejections(
+            RECORD_VALIDATOR, record, f"assessed_true_single_null_{path[-1]}",
+            {("type", path)},
+        )
+        assert _score_nullity_matches_judge(record["suitability_review"]) is False
+    # The assessed-false side likewise: a single-sided non-null violates the
+    # second if/then at exactly that property's `type`.
+    for judge, score, path in (
+        ("google/gemini-3-flash", None, ("suitability_review", "judge_model")),
+        (None, 0.62, ("suitability_review", "score")),
+    ):
+        record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+        record["suitability_review"] = {
+            "assessed": False,
+            "judge_model": judge,
+            "score": score,
+            "aspects": [],
+            "sampled": [],
+            "reviewed_at": "2026-12-13T11:05:00Z",
+        }
+        _assert_exact_rejections(
+            RECORD_VALIDATOR, record, f"assessed_false_single_nonnull_{path[-1]}",
+            {("type", path)},
+        )
         assert _score_nullity_matches_judge(record["suitability_review"]) is False
 
 
@@ -1090,6 +1148,33 @@ def test_inconclusive_review_validates() -> None:
     assert _score_nullity_matches_judge(record["suitability_review"])
 
 
+def test_j1_failed_judge_shape_validates() -> None:
+    # CA-V2-SCHEMA-OVERLAY positive (auditor finding 4): the J1 failed-judge
+    # shape - assessed False, null judge/score pair, exactly ONE judge_error
+    # aspect - must stay VALID. The overlay couples only the pair to the
+    # boolean; it deliberately does not constrain aspects/sampled emptiness,
+    # which is what keeps this legitimate inconclusive-with-evidence shape
+    # expressible (the old description's "empty aspects/sampled" said otherwise).
+    record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    record["suitability_review"] = {
+        "assessed": False,
+        "judge_model": None,
+        "score": None,
+        "aspects": [
+            {
+                "name": "judge_error",
+                "assessment": "The judge call failed; no suitability judgement was made.",
+                "evidence": "J1: judge timeout after the bounded retries (failed-judge record).",
+            }
+        ],
+        "sampled": [],
+        "reviewed_at": "2026-12-13T11:05:00Z",
+    }
+    RECORD_VALIDATOR.validate(record)
+    assert _score_nullity_matches_judge(record["suitability_review"])
+    assert _assessed_review_is_conclusive(record["suitability_review"])
+
+
 def _proposal_matches_outcome(record: dict) -> bool:
     """Pin (c): refine_proposal present => outcome == "refine". Protocol rule."""
     return "refine_proposal" not in record or record["outcome"] == "refine"
@@ -1108,6 +1193,19 @@ def test_refine_proposal_implies_refine_outcome() -> None:
     assert _proposal_matches_outcome(record) is False
 
 
+def test_single_sided_proposals_validate() -> None:
+    # CA-V2-SCHEMA-OVERLAY (auditor finding 2 closure): the anyOf accepts each
+    # side alone - the search-only and shape-only proposals validate, while
+    # refine_no_proposal_at_all (REFINE_NEGATIVES) pins the both-missing half.
+    base = copy.deepcopy(VALID_RECORD_REFINE_PROPOSAL)["refine_proposal"]
+    assert "proposed_search" in base and "proposed_shape" in base
+    for dropped in ("proposed_search", "proposed_shape"):
+        record = copy.deepcopy(VALID_RECORD_REFINE_PROPOSAL)
+        del record["refine_proposal"][dropped]
+        RECORD_VALIDATOR.validate(record)
+        assert _proposal_matches_outcome(record)
+
+
 def test_proposed_shape_verifier_enum_equals_harvest_request_verifier_enum() -> None:
     # Pin (d): the drift pin - read BOTH schemas and compare the enum sets.
     # A verifier added to one spelling only fails here, exactly like the
@@ -1122,11 +1220,12 @@ def _assessed_review_is_conclusive(review: dict) -> bool:
     """Pin (e) (CA-V2-SCHEMA-HARDEN, audit finding 2): `assessed` is True iff
     the review is conclusive, i.e. judge_model AND score are both non-null.
     Pin (a) already couples the nullity of judge_model and score; this closes
-    the remaining gap - the boolean itself. JSON Schema has no cross-field
-    condition on `assessed`, so `assessed: true` with a null judge/score is
-    schema-legal, which is exactly why this predicate exists. The CA-V2-JUDGE
-    writer/reader must mirror it (the schemas stay FENCED here - no if/then
-    overlay; the auditor noted one is possible, the architect has not ruled)."""
+    the remaining gap - the boolean itself. CA-V2-SCHEMA-OVERLAY (auditor
+    overlay ruling, adopted 2026-12-13) made the coupling SCHEMA-STRUCTURAL
+    (the top-level allOf if/then overlay): `assessed: true` with a null
+    judge/score, and `assessed: false` with a non-null pair, are now REJECTED
+    by the validator. This predicate stays as the reader-side belt - the
+    CA-V2-JUDGE writer/reader mirrors it independently of the schema."""
     return review["assessed"] is (
         review["judge_model"] is not None and review["score"] is not None
     )
@@ -1138,7 +1237,8 @@ def test_assessed_true_iff_judge_model_and_score_present() -> None:
         if review is not None:
             assert _assessed_review_is_conclusive(review), record["request_id"]
     # Coherent positive (both directions of the iff): the inconclusive shape
-    # - assessed False with the null pair - satisfies the predicate too.
+    # - assessed False with the null pair - satisfies the predicate too, and
+    # the overlay (part 2) accepts it.
     inconclusive = {
         "assessed": False,
         "judge_model": None,
@@ -1148,22 +1248,34 @@ def test_assessed_true_iff_judge_model_and_score_present() -> None:
         "reviewed_at": "2026-12-13T11:05:00Z",
     }
     assert _assessed_review_is_conclusive(inconclusive)
-    # Schema-legal COUNTER-WITNESS (audit finding 2): assessed True with a
-    # null judge AND a null score validates (the nullable types and
-    # minItems: 0 accept it) while the predicate rejects it.
+    # COUNTER-WITNESS, REWRITTEN by CA-V2-SCHEMA-OVERLAY (was: schema-legal,
+    # predicate-rejected): assessed True with a null judge AND a null score is
+    # now REJECTED - exactly two `type` errors, one per violated property,
+    # pinned at the full instance path (the allOf then-clause reports the
+    # inner keyword at the property). The predicate assert stays as the
+    # reader-side belt.
     record = copy.deepcopy(VALID_RECORD_SUITABILITY)
     record["suitability_review"]["judge_model"] = None
     record["suitability_review"]["score"] = None
     assert record["suitability_review"]["assessed"] is True
-    RECORD_VALIDATOR.validate(record)
+    _assert_exact_rejections(
+        RECORD_VALIDATOR, record, "assessed_true_null_pair",
+        {("type", ("suitability_review", "judge_model")),
+         ("type", ("suitability_review", "score"))},
+    )
     assert _assessed_review_is_conclusive(record["suitability_review"]) is False
-    # Converse incoherence: assessed False with a conclusive non-null pair is
-    # likewise schema-legal and predicate-rejected.
+    # Converse incoherence, likewise flipped from validate() to rejection:
+    # assessed False with a conclusive non-null pair violates the second
+    # if/then at both properties.
     record = copy.deepcopy(VALID_RECORD)
     review = copy.deepcopy(VALID_RECORD_SUITABILITY["suitability_review"])
     review["assessed"] = False
     record["suitability_review"] = review
-    RECORD_VALIDATOR.validate(record)
+    _assert_exact_rejections(
+        RECORD_VALIDATOR, record, "assessed_false_conclusive_pair",
+        {("type", ("suitability_review", "judge_model")),
+         ("type", ("suitability_review", "score"))},
+    )
     assert _assessed_review_is_conclusive(review) is False
 
 

@@ -1,0 +1,105 @@
+jsonschema 4.26.0 | python 3.14.6 | repo C:\Git\Corpus Architect
+
+=== P0: overlay structure (schema literals) ===
+[OK ] top-level allOf is a list of exactly 2  -- 2
+[OK ] allOf[0] keys == description/if/then (no else)  -- ['description', 'if', 'then']
+[OK ] allOf[0].if requires top-level suitability_review  -- ['suitability_review']
+[OK ] allOf[0].if requires assessed inside  -- ['assessed']
+[OK ] allOf[0].if pins assessed const True  -- {'const': True}
+[OK ] allOf[0].then types {'judge_model': 'string', 'score': 'number'}  -- {'judge_model': {'type': 'string'}, 'score': {'type': 'number'}}
+[OK ] allOf[0].then has ONLY properties (no required/enum/bounds)  -- ['properties']
+[OK ] allOf[0] if/then never mention aspects/sampled
+[OK ] allOf[1] keys == description/if/then (no else)  -- ['description', 'if', 'then']
+[OK ] allOf[1].if requires top-level suitability_review  -- ['suitability_review']
+[OK ] allOf[1].if requires assessed inside  -- ['assessed']
+[OK ] allOf[1].if pins assessed const False  -- {'const': False}
+[OK ] allOf[1].then types {'judge_model': 'null', 'score': 'null'}  -- {'judge_model': {'type': 'null'}, 'score': {'type': 'null'}}
+[OK ] allOf[1].then has ONLY properties (no required/enum/bounds)  -- ['properties']
+[OK ] allOf[1] if/then never mention aspects/sampled
+[OK ] schema minus allOf minus the two descriptions == BASE schema (diff is exactly +allOf, 2 description strings)
+[OK ] coupling description no longer says 'not schema-expressible'
+[OK ] refine_proposal description no longer says 'not schema-expressible'
+
+=== P1: incoherent shapes MUST be rejected at exact keyword+path ===
+[OK ] assessed true + (None, 0.62): exact error set  -- ["('type', ('suitability_review', 'judge_model'))"]
+[OK ] assessed true + (str, None): exact error set  -- ["('type', ('suitability_review', 'score'))"]
+[OK ] assessed true + (None, None): exact error set  -- ["('type', ('suitability_review', 'judge_model'))", "('type', ('suitability_review', 'score'))"]
+[OK ] assessed true + ('', None): exact error set  -- ["('minLength', ('suitability_review', 'judge_model'))", "('type', ('suitability_review', 'score'))"]
+[OK ] assessed false + (str, None): exact error set  -- ["('type', ('suitability_review', 'judge_model'))"]
+[OK ] assessed false + (None, 0.62): exact error set  -- ["('type', ('suitability_review', 'score'))"]
+[OK ] assessed false + (str, 0.62): exact error set  -- ["('type', ('suitability_review', 'judge_model'))", "('type', ('suitability_review', 'score'))"]
+[OK ] assessed false + ('', 0): exact error set  -- ["('minLength', ('suitability_review', 'judge_model'))", "('type', ('suitability_review', 'judge_model'))", "('type', ('suitability_review', 'score'))"]
+[OK ] assessed false + (None, int 1): exact error set  -- ["('type', ('suitability_review', 'score'))"]
+[OK ] assessed false + (None, NaN): exact error set  -- ["('type', ('suitability_review', 'score'))"]
+
+=== P2: overlay must be INERT (no extra errors) when it must not fire ===
+[OK ] no suitability_review (v1 fixture): error set == expected (as a set) and identical to base incl. multiplicity  -- []
+[OK ] refine fixture (no review): error set == expected (as a set) and identical to base incl. multiplicity  -- []
+[OK ] suitability_review removed from the suitability fixture: error set == expected (as a set) and identical to base incl. multiplicity  -- []
+[OK ] suitability_review = null: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('type', ('suitability_review',))"]
+[OK ] suitability_review = 'x': error set == expected (as a set) and identical to base incl. multiplicity  -- ["('type', ('suitability_review',))"]
+[OK ] suitability_review = []: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('type', ('suitability_review',))"]
+[OK ] suitability_review = 1: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('type', ('suitability_review',))"]
+[OK ] suitability_review = {}: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('required', ('suitability_review',))"]
+[OK ] review without assessed: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('required', ('suitability_review',))"]
+[OK ] review = {assessed: true} only: error set == expected (as a set) and identical to base incl. multiplicity  -- ["('required', ('suitability_review',))"]
+  (unlucky non-boolean `assessed` values - all already invalid at base; overlay must not crash and must not remove errors)
+[OK ] assessed=1: invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+[OK ] assessed=0: invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+[OK ] assessed='true': invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+[OK ] assessed=None: invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+[OK ] assessed=[]: invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+[OK ] assessed=1.0: invalid, overlay monotonic  -- base=[('type', ('suitability_review', 'assessed'))] overlay=[('type', ('suitability_review', 'assessed'))]
+
+=== P3: coherent shapes MUST stay VALID ===
+[OK ] inconclusive (false, null pair, empty lists): VALID  -- []
+[OK ] J1 failed-judge (false, null pair, ONE judge_error aspect): VALID  -- []
+[OK ] J1 + sampled non-empty (sampled emptiness unconstrained): VALID  -- []
+[OK ] inconclusive + TWO judge_error aspects (count uncapped): VALID  -- []
+[OK ] inconclusive + a normal aspect + sampled (emptiness unconstrained): VALID  -- []
+[OK ] conclusive full review: VALID  -- []
+[OK ] conclusive, integer score 0 (inclusive bound): VALID  -- []
+[OK ] conclusive, integer score 1, empty aspects/sampled: VALID  -- []
+[OK ] conclusive, NaN score (stays schema-legal; finite rule is reader-side): VALID  -- []
+[OK ] conclusive, +inf score still rejected at maximum (bound untouched)
+[OK ] fixture valid_attempt_record.json: VALID  -- []
+[OK ] fixture valid_attempt_record_below_gate.json: VALID  -- []
+[OK ] fixture valid_attempt_record_mechanical_fail.json: VALID  -- []
+[OK ] fixture valid_attempt_record_suitability.json: VALID  -- []
+[OK ] fixture valid_attempt_record_refine_proposal.json: VALID  -- []
+[OK ] single-sided proposal (no proposed_search): VALID  -- []
+[OK ] single-sided proposal (no proposed_shape): VALID  -- []
+[OK ] doc record example located in docs/HARVEST_HANDOFF.md (own extractor)
+[OK ] doc record example: no suitability_review, VALID  -- []
+  persisted wrapper records on disk: 1
+[OK ] persisted record attempts/REQ-2026-12-12-001/attempt-1/attempt_record.json: no review, VALID under base AND overlay  -- []
+[OK ]   ... and the PRODUCTION validator (request.validate_attempt_record) accepts it
+[OK ] PRODUCTION validator raises RecordError on assessed-true + null pair, naming both property paths  -- RecordError: attempt_record failed schema validation: suitability_review/judge_model: None is not of type 'string'; suitability_review/score: None is not of type 'number'
+  (loop.py record builder - static AST read of the `record` dict keys)
+[OK ] loop.py `record` builder keys carry NO suitability_review / refine_proposal  -- ['request_id', 'attempt', 'handoff', 'generated', 'invocation', 'package', 'measured', 'verdict', 'outcome']
+
+=== P4: differential sweep base -> overlay (monotonic; only incoherent shapes newly rejected) ===
+  shapes=640 base-valid=160 overlay-valid=40 newly-rejected(incoherent)=120
+[OK ] monotonic: the overlay never REMOVES a base error  -- 0
+[OK ] no over-rejection: every base-valid COHERENT shape is still valid  -- []
+[OK ] no under-rejection: every base-valid INCOHERENT shape is rejected at exactly the violated `type` paths  -- []
+[OK ] overlay-valid == base-valid - incoherent  -- 40 vs 160-120
+[OK ] sweep is non-degenerate (both classes exercised)  -- newly=120 still-valid=40
+
+=== P5: test module AST diff (base ff8f9b1 vs worktree), NaN test bytes, version literals ===
+  ADDED=['_assert_exact_rejections', 'test_j1_failed_judge_shape_validates', 'test_single_sided_proposals_validate']
+  REMOVED=[]
+  CHANGED=['test_assessed_true_iff_judge_model_and_score_present', 'test_score_is_none_iff_judge_model_is_none']
+  UNCHANGED=78
+[OK ] ADDED == helper + 2 positives
+[OK ] REMOVED == none
+[OK ] CHANGED (docstrings stripped) == exactly the 2 rewritten tests
+[OK ] NaN test source segment BYTE-identical to base
+[OK ] inconclusive positive BYTE-identical to base
+[OK ] predicate _assessed_review_is_conclusive: only the docstring changed (body AST-identical to base)
+[OK ] predicate _score_nullity_matches_judge: only the docstring changed (body AST-identical to base)
+[OK ] every module-level non-function, non-docstring statement AST-identical (no table/constant touched)
+[OK ] version 0.4.0 in pyproject + __version__ + live --version  -- 0.4.0 / 0.4.0 / 'corpus-architect 0.4.0'
+[OK ] drift pin reads pyproject + __version__ + live --version
+
+PROBE RESULT: ALL OK

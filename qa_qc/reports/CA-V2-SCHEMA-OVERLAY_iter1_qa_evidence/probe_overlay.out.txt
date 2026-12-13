@@ -1,0 +1,68 @@
+=== P0: overlay structure (schema literals) ===
+[OK ] top-level allOf is a list  -- <class 'list'>
+[OK ] allOf has exactly 2 entries  -- len=2
+[OK ] allOf[0] keys are description/if/then only  -- ['description', 'if', 'then']
+[OK ] allOf[0].if requires top-level ['suitability_review']  -- ['suitability_review']
+[OK ] allOf[0].if requires ['assessed'] inside  -- ['assessed']
+[OK ] allOf[0].if pins assessed const  -- True
+[OK ] allOf[0].then constrains exactly judge_model+score  -- ['judge_model', 'score']
+[OK ] part 1 types string/number  -- {'judge_model': 'string', 'score': 'number'}
+[OK ] allOf[1] keys are description/if/then only  -- ['description', 'if', 'then']
+[OK ] allOf[1].if requires top-level ['suitability_review']  -- ['suitability_review']
+[OK ] allOf[1].if requires ['assessed'] inside  -- ['assessed']
+[OK ] allOf[1].if pins assessed const  -- False
+[OK ] allOf[1].then constrains exactly judge_model+score  -- ['judge_model', 'score']
+[OK ] part 2 types null/null  -- {'judge_model': 'null', 'score': 'null'}
+[OK ] entry 0 has if/then
+[OK ] entry 1 has if/then
+[OK ] overlay CONSTRAINTS do not mention aspects/sampled (J1 shape stays expressible)
+[OK ] overlay descriptions state that aspects/sampled emptiness is unconstrained
+
+=== P1: incoherent shapes MUST be REJECTED (assessed true) ===
+[OK ] assessed=true, judge null, score number: probe really is assessed=true
+[OK ] assessed=true, judge null, score number: REJECTED with exact error set [('type', ('suitability_review', 'judge_model'))]  -- got [('type', ('suitability_review', 'judge_model'))]
+[OK ] assessed=true, judge string, score null: probe really is assessed=true
+[OK ] assessed=true, judge string, score null: REJECTED with exact error set [('type', ('suitability_review', 'score'))]  -- got [('type', ('suitability_review', 'score'))]
+[OK ] assessed=true, judge null, score null: probe really is assessed=true
+[OK ] assessed=true, judge null, score null: REJECTED with exact error set [('type', ('suitability_review', 'judge_model')), ('type', ('suitability_review', 'score'))]  -- got [('type', ('suitability_review', 'judge_model')), ('type', ('suitability_review', 'score'))]
+
+=== P2: incoherent shapes MUST be REJECTED (assessed false) ===
+[OK ] assessed=false, judge string, score null: REJECTED with exact error set [('type', ('suitability_review', 'judge_model'))]  -- got [('type', ('suitability_review', 'judge_model'))]
+[OK ] assessed=false, judge null, score number: REJECTED with exact error set [('type', ('suitability_review', 'score'))]  -- got [('type', ('suitability_review', 'score'))]
+[OK ] assessed=false, judge string, score number: REJECTED with exact error set [('type', ('suitability_review', 'judge_model')), ('type', ('suitability_review', 'score'))]  -- got [('type', ('suitability_review', 'judge_model')), ('type', ('suitability_review', 'score'))]
+
+=== P3: coherent shapes MUST stay VALID ===
+[OK ] inconclusive (false, null pair, empty lists) is VALID  -- []
+[OK ] J1 failed-judge shape (false, null pair, ONE judge_error aspect) is VALID  -- []
+[OK ] two judge_error aspects still VALID (aspects emptiness unconstrained)  -- []
+[OK ] conclusive assessed=true with string/number is VALID  -- []
+
+=== P4: the overlay must be INERT without suitability_review ===
+[OK ] REC: probe record has no suitability_review
+[OK ] REC: record WITHOUT suitability_review is VALID (if must not fire)  -- []
+[OK ] REC_BELOW: probe record has no suitability_review
+[OK ] REC_BELOW: record WITHOUT suitability_review is VALID (if must not fire)  -- []
+[OK ] REC_MECH: probe record has no suitability_review
+[OK ] REC_MECH: record WITHOUT suitability_review is VALID (if must not fire)  -- []
+[OK ] DOC_REC: probe record has no suitability_review
+[OK ] DOC_REC: record WITHOUT suitability_review is VALID (if must not fire)  -- []
+
+=== P5: every fixture + the doc example stay VALID ===
+[OK ] valid_attempt_record.json is VALID  -- []
+[OK ] valid_attempt_record_below_gate.json is VALID  -- []
+[OK ] valid_attempt_record_mechanical_fail.json is VALID  -- []
+[OK ] valid_attempt_record_suitability.json is VALID  -- []
+[OK ] valid_attempt_record_refine_proposal.json is VALID  -- []
+[OK ] doc example (HARVEST_HANDOFF.md section 6) is VALID  -- []
+[OK ] suitability fixture is assessed=true
+[OK ] suitability fixture carries a non-null pair
+
+=== P6: single-sided refine proposals stay VALID ===
+[OK ] single-sided proposal (dropped proposed_search) is VALID  -- []
+[OK ] single-sided proposal (dropped proposed_shape) is VALID  -- []
+
+=== P7: the finite-score rule stays reader-side (NaN remains schema-legal) ===
+[OK ] assessed=true with a NaN score is still SCHEMA-LEGAL  -- []
+[OK ] assessed=true with +inf score is rejected (bound)  -- [('maximum', ('suitability_review', 'score'))]
+
+PROBE RESULT: ALL OK

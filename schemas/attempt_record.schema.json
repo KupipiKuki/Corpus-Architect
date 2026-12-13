@@ -115,7 +115,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["assessed", "judge_model", "score", "aspects", "sampled", "reviewed_at"],
-      "description": "Optional (CA-V2-SCHEMA, additive 2026-12-13; docs/DESIGN_CLI_WRAPPER_V2.md section 4). The semantic suitability review behind the verdict: a judgement-layer record, deliberately OUTSIDE verdict so the verdict triple stays clean. v1 records omit it and stay valid. Protocol rule (not schema-expressible): score is null iff judge_model is null - an inconclusive review (assessed false) carries null judge_model/score and empty aspects/sampled.",
+      "description": "Optional (CA-V2-SCHEMA, additive 2026-12-13; docs/DESIGN_CLI_WRAPPER_V2.md section 4). The semantic suitability review behind the verdict: a judgement-layer record, deliberately OUTSIDE verdict so the verdict triple stays clean. v1 records omit it and stay valid. The assessed/judge_model/score coupling is SCHEMA-EXPRESSED (CA-V2-SCHEMA-OVERLAY, 2026-12-13, the top-level allOf below): assessed true forces a string judge_model and a number score; assessed false forces both null. An inconclusive review (assessed false) therefore carries the null judge_model/score pair and MAY carry a single judge_error aspect (the J1 failed-judge shape); aspects/sampled emptiness stays deliberately unconstrained. Remaining protocol rule (test/reader-side): a non-null score must be FINITE - JSON Schema minimum/maximum are less-than comparisons, so they never reject NaN; the CA-V2-JUDGE writer must serialize with allow_nan=False.",
       "properties": {
         "assessed": { "type": "boolean" },
         "judge_model": {
@@ -163,7 +163,7 @@
         { "required": ["proposed_search"] },
         { "required": ["proposed_shape"] }
       ],
-      "description": "Optional (CA-V2-SCHEMA, additive 2026-12-13; docs/DESIGN_CLI_WRAPPER_V2.md section 4). The planned narrowing recorded with a refine outcome: at least one of proposed_search / proposed_shape must be offered (anyOf). Protocol rule (not schema-expressible): a record carrying refine_proposal must have outcome 'refine'.",
+      "description": "Optional (CA-V2-SCHEMA, additive 2026-12-13; docs/DESIGN_CLI_WRAPPER_V2.md section 4). The planned narrowing recorded with a refine outcome: at least one of proposed_search / proposed_shape must be offered (anyOf). Protocol rule (test/reader-side, deliberately not in the CA-V2-SCHEMA-OVERLAY allOf, which covers only the suitability coupling): a record carrying refine_proposal must have outcome 'refine'.",
       "properties": {
         "rationale": { "type": "string", "minLength": 1 },
         "based_on_criteria": {
@@ -197,5 +197,51 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "description": "CA-V2-SCHEMA-OVERLAY (2026-12-13, auditor overlay ruling): structural assessed/judge coupling, part 1 - a conclusive review (assessed true) carries a non-null judge_model (string) and a non-null score (number). aspects/sampled emptiness stays deliberately unconstrained.",
+      "if": {
+        "required": ["suitability_review"],
+        "properties": {
+          "suitability_review": {
+            "required": ["assessed"],
+            "properties": { "assessed": { "const": true } }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "suitability_review": {
+            "properties": {
+              "judge_model": { "type": "string" },
+              "score": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "CA-V2-SCHEMA-OVERLAY part 2 - an inconclusive review (assessed false) carries a null judge_model and a null score, and MAY carry a single judge_error aspect (the J1 failed-judge shape: aspect emptiness is NOT constrained). The FINITE-SCORE rule stays test/reader-side: JSON Schema minimum/maximum are less-than comparisons, so bounds never reject NaN.",
+      "if": {
+        "required": ["suitability_review"],
+        "properties": {
+          "suitability_review": {
+            "required": ["assessed"],
+            "properties": { "assessed": { "const": false } }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "suitability_review": {
+            "properties": {
+              "judge_model": { "type": "null" },
+              "score": { "type": "null" }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
