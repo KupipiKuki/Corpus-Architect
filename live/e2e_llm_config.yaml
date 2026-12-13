@@ -1,0 +1,7 @@
+# Live e2e endpoint config (D3). The owner's local model server.
+# Launch the server with the ALIAS (not the GGUF direct path) so preflight's
+# /models name check passes — the pilot's preflight FAIL was a launch artifact
+# (owner clarification 2026-12-12, harvester cycle log).
+model: "unsloth/gemma-4-31B-it-GGUF:Q4_K_XL"
+base_url: "http://192.168.1.138:9931/v1"
+api_key: "local-no-key"

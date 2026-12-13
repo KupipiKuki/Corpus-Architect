@@ -1,0 +1,56 @@
+{
+  "request_id": "REQ-2026-12-12-001",
+  "category": "python",
+  "intent": "Live end-to-end validation of the CA CLI-wrapper v1 through the real harvester + io_exec executor on the F6-accepted Codeforces family. Scratch run, reviewed before any production opt-in.",
+  "shape": {
+    "modality": "code",
+    "seq_len": 300,
+    "verifier": "python_io_exec"
+  },
+  "search": ["Codeforces Python Submissions"],
+  "sources": {
+    "huggingface": true,
+    "kaggle_pins": null,
+    "discovery": null
+  },
+  "limits": {
+    "top_k": 2,
+    "max_samples_per_dataset": 100,
+    "timeout_seconds": 600,
+    "workers": 1
+  },
+  "license": {
+    "allowlist": ["mit", "apache-2.0", "bsd-*", "cc-by", "cc-by-3.0", "cc-by-4.0", "cc-by-sa", "cc-by-sa-*", "cc0-*", "public-domain", "unlicense", "other"],
+    "missing_policy": "allow"
+  },
+  "acceptance": {
+    "min_new_rows": 50,
+    "max_dup_ratio": 0.7,
+    "require_providers": ["huggingface"]
+  },
+  "criteria": [
+    {
+      "id": "C-01",
+      "description": "the package adds at least 50 new rows",
+      "check": { "type": "min_new_rows", "value": 50 }
+    },
+    {
+      "id": "C-02",
+      "description": "duplicate ratio stays at or below 0.7",
+      "check": { "type": "max_dup_ratio", "value": 0.7 }
+    },
+    {
+      "id": "C-03",
+      "description": "Hugging Face is among the providers",
+      "check": { "type": "require_providers", "providers": ["huggingface"] }
+    },
+    {
+      "id": "C-04",
+      "description": "at least 40% of executed I/O tests pass",
+      "check": { "type": "min_test_pass_rate", "value": 0.4 }
+    }
+  ],
+  "workspace": {
+    "request_dir": "attempts/REQ-2026-12-12-001/attempt-1"
+  }
+}
