@@ -1,0 +1,64 @@
+OK  suit_wrong_type: errors=1 [('type', ('suitability_review',))] expected=('type', ('suitability_review',)) live=True distinct=True
+OK  suit_assessed_wrong_type: errors=1 [('type', ('suitability_review', 'assessed'))] expected=('type', ('suitability_review', 'assessed')) live=True distinct=True
+OK  suit_judge_model_wrong_type: errors=1 [('type', ('suitability_review', 'judge_model'))] expected=('type', ('suitability_review', 'judge_model')) live=True distinct=True
+OK  suit_aspects_wrong_type: errors=1 [('type', ('suitability_review', 'aspects'))] expected=('type', ('suitability_review', 'aspects')) live=True distinct=True
+OK  suit_aspect_wrong_type: errors=1 [('type', ('suitability_review', 'aspects', 0))] expected=('type', ('suitability_review', 'aspects', 0)) live=True distinct=True
+OK  suit_aspect_name_wrong_type: errors=1 [('type', ('suitability_review', 'aspects', 0, 'name'))] expected=('type', ('suitability_review', 'aspects', 0, 'name')) live=True distinct=True
+OK  suit_aspect_assessment_wrong_type: errors=1 [('type', ('suitability_review', 'aspects', 0, 'assessment'))] expected=('type', ('suitability_review', 'aspects', 0, 'assessment')) live=True distinct=True
+OK  suit_aspect_evidence_wrong_type: errors=1 [('type', ('suitability_review', 'aspects', 0, 'evidence'))] expected=('type', ('suitability_review', 'aspects', 0, 'evidence')) live=True distinct=True
+OK  suit_sampled_wrong_type: errors=1 [('type', ('suitability_review', 'sampled'))] expected=('type', ('suitability_review', 'sampled')) live=True distinct=True
+OK  suit_sampled_item_wrong_type: errors=1 [('type', ('suitability_review', 'sampled', 0))] expected=('type', ('suitability_review', 'sampled', 0)) live=True distinct=True
+OK  suit_reviewed_at_wrong_type: errors=1 [('type', ('suitability_review', 'reviewed_at'))] expected=('type', ('suitability_review', 'reviewed_at')) live=True distinct=True
+OK  suit_judge_model_empty: errors=1 [('minLength', ('suitability_review', 'judge_model'))] expected=('minLength', ('suitability_review', 'judge_model')) live=True distinct=True
+OK  suit_aspect_name_empty: errors=1 [('minLength', ('suitability_review', 'aspects', 0, 'name'))] expected=('minLength', ('suitability_review', 'aspects', 0, 'name')) live=True distinct=True
+OK  suit_aspect_assessment_empty: errors=1 [('minLength', ('suitability_review', 'aspects', 0, 'assessment'))] expected=('minLength', ('suitability_review', 'aspects', 0, 'assessment')) live=True distinct=True
+OK  suit_aspect_evidence_empty: errors=1 [('minLength', ('suitability_review', 'aspects', 0, 'evidence'))] expected=('minLength', ('suitability_review', 'aspects', 0, 'evidence')) live=True distinct=True
+OK  suit_reviewed_at_empty: errors=1 [('minLength', ('suitability_review', 'reviewed_at'))] expected=('minLength', ('suitability_review', 'reviewed_at')) live=True distinct=True
+OK  suit_aspect_missing_name: errors=1 [('required', ('suitability_review', 'aspects', 0))] expected=('required', ('suitability_review', 'aspects', 0)) live=True distinct=True missing_key=['name']
+OK  suit_aspect_missing_assessment: errors=1 [('required', ('suitability_review', 'aspects', 0))] expected=('required', ('suitability_review', 'aspects', 0)) live=True distinct=True missing_key=['assessment']
+OK  refine_wrong_type: errors=1 [('type', ('refine_proposal',))] expected=('type', ('refine_proposal',)) live=True distinct=True
+OK  refine_rationale_wrong_type: errors=1 [('type', ('refine_proposal', 'rationale'))] expected=('type', ('refine_proposal', 'rationale')) live=True distinct=True
+OK  refine_based_on_criteria_wrong_type: errors=1 [('type', ('refine_proposal', 'based_on_criteria'))] expected=('type', ('refine_proposal', 'based_on_criteria')) live=True distinct=True
+OK  refine_criteria_item_wrong_type: errors=1 [('type', ('refine_proposal', 'based_on_criteria', 0))] expected=('type', ('refine_proposal', 'based_on_criteria', 0)) live=True distinct=True
+OK  refine_search_wrong_type: errors=1 [('type', ('refine_proposal', 'proposed_search'))] expected=('type', ('refine_proposal', 'proposed_search')) live=True distinct=True
+OK  refine_shape_wrong_type: errors=1 [('type', ('refine_proposal', 'proposed_shape'))] expected=('type', ('refine_proposal', 'proposed_shape')) live=True distinct=True
+OK  refine_modality_wrong_type: errors=1 [('type', ('refine_proposal', 'proposed_shape', 'modality'))] expected=('type', ('refine_proposal', 'proposed_shape', 'modality')) live=True distinct=True
+OK  refine_seq_len_wrong_type: errors=1 [('type', ('refine_proposal', 'proposed_shape', 'seq_len'))] expected=('type', ('refine_proposal', 'proposed_shape', 'seq_len')) live=True distinct=True
+OK  refine_rationale_empty: errors=1 [('minLength', ('refine_proposal', 'rationale'))] expected=('minLength', ('refine_proposal', 'rationale')) live=True distinct=True
+OK  refine_modality_empty: errors=1 [('minLength', ('refine_proposal', 'proposed_shape', 'modality'))] expected=('minLength', ('refine_proposal', 'proposed_shape', 'modality')) live=True distinct=True
+OK  refine_shape_empty_object: errors=1 [('minProperties', ('refine_proposal', 'proposed_shape'))] expected=('minProperties', ('refine_proposal', 'proposed_shape')) live=True distinct=True
+OK  refine_seq_len_zero: errors=1 [('minimum', ('refine_proposal', 'proposed_shape', 'seq_len'))] expected=('minimum', ('refine_proposal', 'proposed_shape', 'seq_len')) live=True distinct=True
+
+TOTAL NEW NEGATIVES PROBED: 30
+DISTINCT CONSTRAINT IDENTITIES: 30
+   minLength      ('refine_proposal', 'proposed_shape', 'modality')    -> refine_modality_empty
+   minLength      ('refine_proposal', 'rationale')                     -> refine_rationale_empty
+   minLength      ('suitability_review', 'aspects', 0, 'assessment')   -> suit_aspect_assessment_empty
+   minLength      ('suitability_review', 'aspects', 0, 'evidence')     -> suit_aspect_evidence_empty
+   minLength      ('suitability_review', 'aspects', 0, 'name')         -> suit_aspect_name_empty
+   minLength      ('suitability_review', 'judge_model')                -> suit_judge_model_empty
+   minLength      ('suitability_review', 'reviewed_at')                -> suit_reviewed_at_empty
+   minProperties  ('refine_proposal', 'proposed_shape')                -> refine_shape_empty_object
+   minimum        ('refine_proposal', 'proposed_shape', 'seq_len')     -> refine_seq_len_zero
+   required       ('suitability_review', 'aspects', 0)                 -> suit_aspect_missing_name
+   required       ('suitability_review', 'aspects', 0)                 -> suit_aspect_missing_assessment
+   type           ('refine_proposal', 'based_on_criteria')             -> refine_based_on_criteria_wrong_type
+   type           ('refine_proposal', 'based_on_criteria', 0)          -> refine_criteria_item_wrong_type
+   type           ('refine_proposal', 'proposed_search')               -> refine_search_wrong_type
+   type           ('refine_proposal', 'proposed_shape')                -> refine_shape_wrong_type
+   type           ('refine_proposal', 'proposed_shape', 'modality')    -> refine_modality_wrong_type
+   type           ('refine_proposal', 'proposed_shape', 'seq_len')     -> refine_seq_len_wrong_type
+   type           ('refine_proposal', 'rationale')                     -> refine_rationale_wrong_type
+   type           ('refine_proposal',)                                 -> refine_wrong_type
+   type           ('suitability_review', 'aspects')                    -> suit_aspects_wrong_type
+   type           ('suitability_review', 'aspects', 0)                 -> suit_aspect_wrong_type
+   type           ('suitability_review', 'aspects', 0, 'assessment')   -> suit_aspect_assessment_wrong_type
+   type           ('suitability_review', 'aspects', 0, 'evidence')     -> suit_aspect_evidence_wrong_type
+   type           ('suitability_review', 'aspects', 0, 'name')         -> suit_aspect_name_wrong_type
+   type           ('suitability_review', 'assessed')                   -> suit_assessed_wrong_type
+   type           ('suitability_review', 'judge_model')                -> suit_judge_model_wrong_type
+   type           ('suitability_review', 'reviewed_at')                -> suit_reviewed_at_wrong_type
+   type           ('suitability_review', 'sampled')                    -> suit_sampled_wrong_type
+   type           ('suitability_review', 'sampled', 0)                 -> suit_sampled_item_wrong_type
+   type           ('suitability_review',)                              -> suit_wrong_type
+PROBE FAILURES: 0

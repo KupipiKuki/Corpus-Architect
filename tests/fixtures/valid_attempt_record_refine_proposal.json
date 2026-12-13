@@ -108,7 +108,7 @@
       {
         "criterion_id": "C-02",
         "satisfied": true,
-        "evidence": "Manifest counters: duplicates_skipped 43 / (43 + 163) = 0.211 <= 0.5."
+        "evidence": "Manifest counters: duplicates_skipped 43 / (43 + 163) = 0.209 <= 0.5."
       },
       {
         "criterion_id": "C-03",

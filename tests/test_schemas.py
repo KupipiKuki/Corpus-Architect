@@ -22,6 +22,18 @@ drift pin against harvest_request.shape.verifier). The three pre-existing
 fixtures and the doc example stay byte-identical and validate unchanged - the
 extension is additive.
 
+CA-V2-SCHEMA-HARDEN (2026-12-13, auditor-sweep closure; schemas FENCED): 30
+further anchored negatives pin every live constraint the 74-mutation sweep
+found unpinned (19 `type`, 7 `minLength`, the two aspect `required` entries,
+`proposed_shape.minProperties: 1`, `proposed_shape.seq_len.minimum: 1`), so a
+repeat sweep leaves only the two harmless survivors (aspects `minItems: 0` has
+no effect; the proposed_shape.verifier `type` is guarded by its enum). These
+are regression pins: the base schema already rejects every mutated record. Two
+new semantic pins cover the auditor's findings 2 and 3: `assessed` is True iff
+judge_model and score are non-null (schema-legal counter-witness included),
+and a non-null score must be FINITE (a schema-legal NaN is rejected only by
+the predicate; the future writer must serialize with allow_nan=False).
+
 Document: section 4.1's normative prose is pinned too (the gate-routing block,
 rule (d)'s sentences, the documented outcome vocabulary, and the absence of the
 inverse "regardless of confidence" route), so a doc-only edit that contradicts
@@ -32,6 +44,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -861,11 +874,14 @@ def test_below_gate_fixture_exercises_the_acceptance_criteria_duality() -> None:
 # ------------------------------------ CA-V2-SCHEMA: judgement-layer fields
 # The two optional top-level objects (docs/DESIGN_CLI_WRAPPER_V2.md section 4,
 # owner-approved 2026-12-13): suitability_review and refine_proposal. The two
-# new positive fixtures pin the shape; 22 anchored negatives pin the closures
-# (required lists, additionalProperties:false, bounds, patterns, the anyOf);
-# optionality and the unchanged required lists pin the additive-only rule;
-# the four semantic pins cover what JSON Schema cannot express (three
-# cross-field protocol rules and the verifier-enum drift pin).
+# new positive fixtures pin the shape; 52 anchored negatives pin the closures
+# (22 from CA-V2-SCHEMA: required lists, additionalProperties:false, bounds,
+# patterns, the anyOf; 30 from CA-V2-SCHEMA-HARDEN: every live `type`,
+# `minLength`, aspect `required`, `minProperties` and `minimum` the auditor's
+# 74-mutation sweep found unpinned); optionality and the unchanged required
+# lists pin the additive-only rule; the six semantic pins cover what JSON
+# Schema cannot express (three cross-field protocol rules, the verifier-enum
+# drift pin, the assessed coupling and the finite-score rule).
 
 
 def test_suitability_review_fixture_validates() -> None:
@@ -950,6 +966,32 @@ SUITABILITY_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
     "suit_score_below_zero": (_set(("suitability_review", "score"), -0.01), "minimum", ("suitability_review", "score")),
     "suit_score_wrong_type": (_set(("suitability_review", "score"), "0.82"), "type", ("suitability_review", "score")),
     "suit_sampled_malformed_id": (_set(("suitability_review", "sampled", 0), "nvidia python instruct"), "pattern", ("suitability_review", "sampled", 0)),
+    # CA-V2-SCHEMA-HARDEN (audit finding 1): the 18 live constraints the
+    # 74-mutation sweep found unpinned in suitability_review - 11 `type`,
+    # 5 `minLength`, the 2 aspect `required` entries. Each mutated record is
+    # otherwise valid and yields exactly ONE error at the exact keyword and
+    # full instance path (probe-recorded). Regression pins: the fenced base
+    # schema already rejects all of them. (aspects `minItems: 0` is the
+    # deliberate survivor - it has no effect; score `type` stays pinned by
+    # suit_score_wrong_type above.)
+    "suit_wrong_type": (_set(("suitability_review",), "review"), "type", ("suitability_review",)),
+    "suit_assessed_wrong_type": (_set(("suitability_review", "assessed"), "yes"), "type", ("suitability_review", "assessed")),
+    "suit_judge_model_wrong_type": (_set(("suitability_review", "judge_model"), 3.5), "type", ("suitability_review", "judge_model")),
+    "suit_aspects_wrong_type": (_set(("suitability_review", "aspects"), {"0": {}}), "type", ("suitability_review", "aspects")),
+    "suit_aspect_wrong_type": (_set(("suitability_review", "aspects", 0), "on_target"), "type", ("suitability_review", "aspects", 0)),
+    "suit_aspect_name_wrong_type": (_set(("suitability_review", "aspects", 0, "name"), 7), "type", ("suitability_review", "aspects", 0, "name")),
+    "suit_aspect_assessment_wrong_type": (_set(("suitability_review", "aspects", 0, "assessment"), 7), "type", ("suitability_review", "aspects", 0, "assessment")),
+    "suit_aspect_evidence_wrong_type": (_set(("suitability_review", "aspects", 0, "evidence"), 7), "type", ("suitability_review", "aspects", 0, "evidence")),
+    "suit_sampled_wrong_type": (_set(("suitability_review", "sampled"), "nvidia/python-instruct"), "type", ("suitability_review", "sampled")),
+    "suit_sampled_item_wrong_type": (_set(("suitability_review", "sampled", 0), 7), "type", ("suitability_review", "sampled", 0)),
+    "suit_reviewed_at_wrong_type": (_set(("suitability_review", "reviewed_at"), 7), "type", ("suitability_review", "reviewed_at")),
+    "suit_judge_model_empty": (_set(("suitability_review", "judge_model"), ""), "minLength", ("suitability_review", "judge_model")),
+    "suit_aspect_name_empty": (_set(("suitability_review", "aspects", 0, "name"), ""), "minLength", ("suitability_review", "aspects", 0, "name")),
+    "suit_aspect_assessment_empty": (_set(("suitability_review", "aspects", 0, "assessment"), ""), "minLength", ("suitability_review", "aspects", 0, "assessment")),
+    "suit_aspect_evidence_empty": (_set(("suitability_review", "aspects", 0, "evidence"), ""), "minLength", ("suitability_review", "aspects", 0, "evidence")),
+    "suit_reviewed_at_empty": (_set(("suitability_review", "reviewed_at"), ""), "minLength", ("suitability_review", "reviewed_at")),
+    "suit_aspect_missing_name": (_delete(("suitability_review", "aspects", 0, "name")), "required", ("suitability_review", "aspects", 0)),
+    "suit_aspect_missing_assessment": (_delete(("suitability_review", "aspects", 0, "assessment")), "required", ("suitability_review", "aspects", 0)),
 }
 
 
@@ -970,6 +1012,26 @@ REFINE_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
     "refine_criteria_bad_pattern": (_set(("refine_proposal", "based_on_criteria", 0), "C-1"), "pattern", ("refine_proposal", "based_on_criteria", 0)),
     "refine_criteria_empty": (_set(("refine_proposal", "based_on_criteria"), []), "minItems", ("refine_proposal", "based_on_criteria")),
     "refine_unknown_verifier": (_set(("refine_proposal", "proposed_shape", "verifier"), "python_exec"), "enum", ("refine_proposal", "proposed_shape", "verifier")),
+    # CA-V2-SCHEMA-HARDEN (audit finding 1): the 12 live constraints the
+    # 74-mutation sweep found unpinned in refine_proposal - 8 `type`, 2
+    # `minLength`, `minProperties: 1` and `seq_len.minimum: 1`. Single-error
+    # at the exact keyword + full path, non-vacuous. (proposed_search
+    # `minLength` stays pinned by refine_search_empty above; the verifier
+    # `type` is the deliberate survivor - its enum already guards it.)
+    "refine_wrong_type": (_set(("refine_proposal",), "x"), "type", ("refine_proposal",)),
+    "refine_rationale_wrong_type": (_set(("refine_proposal", "rationale"), 7), "type", ("refine_proposal", "rationale")),
+    "refine_based_on_criteria_wrong_type": (_set(("refine_proposal", "based_on_criteria"), "C-01"), "type", ("refine_proposal", "based_on_criteria")),
+    "refine_criteria_item_wrong_type": (_set(("refine_proposal", "based_on_criteria", 0), 7), "type", ("refine_proposal", "based_on_criteria", 0)),
+    "refine_search_wrong_type": (_set(("refine_proposal", "proposed_search"), 7), "type", ("refine_proposal", "proposed_search")),
+    "refine_shape_wrong_type": (_set(("refine_proposal", "proposed_shape"), "code"), "type", ("refine_proposal", "proposed_shape")),
+    "refine_modality_wrong_type": (_set(("refine_proposal", "proposed_shape", "modality"), 7), "type", ("refine_proposal", "proposed_shape", "modality")),
+    "refine_seq_len_wrong_type": (_set(("refine_proposal", "proposed_shape", "seq_len"), 256.5), "type", ("refine_proposal", "proposed_shape", "seq_len")),
+    "refine_rationale_empty": (_set(("refine_proposal", "rationale"), ""), "minLength", ("refine_proposal", "rationale")),
+    "refine_modality_empty": (_set(("refine_proposal", "proposed_shape", "modality"), ""), "minLength", ("refine_proposal", "proposed_shape", "modality")),
+    # The auditor's finding-1 witness: {} satisfies the anyOf (the key is
+    # present) and is rejected ONLY by minProperties: 1.
+    "refine_shape_empty_object": (_set(("refine_proposal", "proposed_shape"), {}), "minProperties", ("refine_proposal", "proposed_shape")),
+    "refine_seq_len_zero": (_set(("refine_proposal", "proposed_shape", "seq_len"), 0), "minimum", ("refine_proposal", "proposed_shape", "seq_len")),
     # The anyOf: at least one of proposed_search / proposed_shape is required.
     "refine_no_proposal_at_all": (_drop_both_proposals, "anyOf", ("refine_proposal",)),
 }
@@ -1054,6 +1116,91 @@ def test_proposed_shape_verifier_enum_equals_harvest_request_verifier_enum() -> 
     requested = REQUEST_SCHEMA["properties"]["shape"]["properties"]["verifier"]["enum"]
     assert set(proposed) == set(requested)
     assert len(proposed) == len(set(proposed)) == 5
+
+
+def _assessed_review_is_conclusive(review: dict) -> bool:
+    """Pin (e) (CA-V2-SCHEMA-HARDEN, audit finding 2): `assessed` is True iff
+    the review is conclusive, i.e. judge_model AND score are both non-null.
+    Pin (a) already couples the nullity of judge_model and score; this closes
+    the remaining gap - the boolean itself. JSON Schema has no cross-field
+    condition on `assessed`, so `assessed: true` with a null judge/score is
+    schema-legal, which is exactly why this predicate exists. The CA-V2-JUDGE
+    writer/reader must mirror it (the schemas stay FENCED here - no if/then
+    overlay; the auditor noted one is possible, the architect has not ruled)."""
+    return review["assessed"] is (
+        review["judge_model"] is not None and review["score"] is not None
+    )
+
+
+def test_assessed_true_iff_judge_model_and_score_present() -> None:
+    for record in _all_valid_records():
+        review = record.get("suitability_review")
+        if review is not None:
+            assert _assessed_review_is_conclusive(review), record["request_id"]
+    # Coherent positive (both directions of the iff): the inconclusive shape
+    # - assessed False with the null pair - satisfies the predicate too.
+    inconclusive = {
+        "assessed": False,
+        "judge_model": None,
+        "score": None,
+        "aspects": [],
+        "sampled": [],
+        "reviewed_at": "2026-12-13T11:05:00Z",
+    }
+    assert _assessed_review_is_conclusive(inconclusive)
+    # Schema-legal COUNTER-WITNESS (audit finding 2): assessed True with a
+    # null judge AND a null score validates (the nullable types and
+    # minItems: 0 accept it) while the predicate rejects it.
+    record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    record["suitability_review"]["judge_model"] = None
+    record["suitability_review"]["score"] = None
+    assert record["suitability_review"]["assessed"] is True
+    RECORD_VALIDATOR.validate(record)
+    assert _assessed_review_is_conclusive(record["suitability_review"]) is False
+    # Converse incoherence: assessed False with a conclusive non-null pair is
+    # likewise schema-legal and predicate-rejected.
+    record = copy.deepcopy(VALID_RECORD)
+    review = copy.deepcopy(VALID_RECORD_SUITABILITY["suitability_review"])
+    review["assessed"] = False
+    record["suitability_review"] = review
+    RECORD_VALIDATOR.validate(record)
+    assert _assessed_review_is_conclusive(review) is False
+
+
+def _score_is_finite(review: dict) -> bool:
+    """Pin (f) (CA-V2-SCHEMA-HARDEN, audit finding 3): a non-null score must be
+    FINITE. jsonschema evaluates minimum/maximum as `instance < minimum` /
+    `instance > maximum`, and every NaN comparison is False, so a NaN score
+    passes the schema while corrupting the record: json.dumps writes it as a
+    bare `NaN` token that strict JSON parsers reject. Production rule for
+    CA-V2-JUDGE: the writer MUST serialize with json.dumps(..., allow_nan=False)
+    so a NaN can never reach disk; this predicate is the reader-side pin and
+    will be mirrored there. Precondition: the review passed schema validation,
+    so score is number-or-null (math.isfinite on a str would be a bug)."""
+    score = review["score"]
+    return score is None or math.isfinite(score)
+
+
+def test_nan_score_is_schema_legal_but_rejected_by_the_finite_predicate() -> None:
+    for record in _all_valid_records():
+        review = record.get("suitability_review")
+        if review is not None:
+            assert _score_is_finite(review), record["request_id"]
+    # Schema-legal COUNTER-WITNESS (audit finding 3): float("nan") violates
+    # neither bound - the validator accepts it - and the predicate rejects it.
+    record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    record["suitability_review"]["score"] = float("nan")
+    RECORD_VALIDATOR.validate(record)
+    assert _score_is_finite(record["suitability_review"]) is False
+    # Contrast witness: +infinity is NOT schema-legal (inf > 1 fires
+    # maximum), so NaN is the only non-finite number that slips through the
+    # bounds - pinning that asymmetry, not just the NaN half.
+    record["suitability_review"]["score"] = float("inf")
+    _assert_rejected(RECORD_VALIDATOR, record, "finite_score_inf", "maximum", ("suitability_review", "score"))
+    # Coherent positive: an ordinary in-range score stands.
+    record["suitability_review"]["score"] = 0.82
+    RECORD_VALIDATOR.validate(record)
+    assert _score_is_finite(record["suitability_review"]) is True
 
 
 def test_sampled_pattern_is_the_qualified_dataset_key_spelling() -> None:

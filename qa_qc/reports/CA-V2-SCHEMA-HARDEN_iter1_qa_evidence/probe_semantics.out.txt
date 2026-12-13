@@ -1,0 +1,31 @@
+=== H2 assessed coupling ===
+  fixture review: {'assessed': True, 'judge_model': 'google/gemini-3-flash', 'score': 0.82, 'aspects': [{'name': 'on_target', 'assessment': 'Sampled rows are exercise-style Python in the 20-60 line band, matching the request intent.', 'evidence': '40-row sample: 37 statements-with-hidden-implementation, 2 docstring-only stubs, 1 unrelated script.'}, {'name': 'test_carry', 'assessment': 'Carried unit tests are present but unverified until EXEC-1; sample inspection shows plausible assertions, not placeholder bodies.', 'evidence': '12 sampled rows carry tests/test_*.py files with assert statements on return values.'}], 'sampled': ['nvidia/python-instruct', 'kaggle:some-org/py-drills'], 'reviewed_at': '2026-12-13T08:54:02Z'}
+PASS H2.a coherent positive (fixture) accepted 
+PASS H2.b counter-witness is SCHEMA-LEGAL errors=[]
+PASS H2.c counter-witness REJECTED by predicate 
+PASS H2.d counter-witness assessed is True 
+PASS H2.e converse incoherence schema-legal errors=[]
+PASS H2.f converse incoherence predicate-rejected 
+PASS H2.g inconclusive shape accepted 
+
+=== H3 finite score ===
+PASS H3.a NaN score is SCHEMA-LEGAL errors=[]
+PASS H3.b NaN score REJECTED by predicate 
+PASS H3.c NaN is not finite 
+PASS H3.d +inf rejected at maximum errors=[('maximum', ('suitability_review', 'score'))]
+PASS H3.e json.dumps writes a bare NaN token dumped='{"score": NaN}'
+PASS H3.f allow_nan=False raises ValueError exc=Out of range float values are not JSON compliant: nan
+PASS H3.g jsonschema 'number' accepts NaN 
+PASS H3.h jsonschema minimum/maximum do not reject NaN 
+PASS H3.i NaN passes the record score bounds is_valid=True
+
+=== H4 fixture arithmetic ===
+  evidence: Manifest counters: duplicates_skipped 43 / (43 + 163) = 0.209 <= 0.5.
+PASS H4.a 43/(43+163) rounds to 0.209 true=0.208738
+PASS H4.b evidence string states 0.209 evidence='Manifest counters: duplicates_skipped 43 / (43 + 163) = 0.209 <= 0.5.'
+PASS H4.c evidence string no longer states 0.211 
+PASS H4.d fixture NUMBERS unchanged vs base b65f399 
+PASS H4.e fixture still validates errors=[]
+PASS H4.f fixture diff is 1 line 
+
+PROBLEMS: 0

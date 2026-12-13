@@ -1,0 +1,56 @@
+C:\Git\Corpus Architect
+  bytes=1391 sha256=a0faa48a8ed747e918ac1da1e5de277dda18c4f916f4b595a2460a415d561506
+  ---- persisted qaqc_protocol.md ----
+# QAQC protocol ΓÇö REQ-PROBE-0001 attempt (attempt-1)
+
+
+
+v1 CLI-wrapper protocol (docs/DESIGN_CLI_WRAPPER_V1.md ┬º1): the declared
+
+criteria ARE the protocol; deterministic evaluation only ΓÇö the suitability
+
+judgement beyond them is the primary architect's on a pass-to-architect
+
+verdict. Gate: confidence >= 0.75 (owner rule, CONTRACT.md ┬º9b/┬º9d).
+
+
+
+## Declared criteria
+
+
+
+- **C-01** ΓÇö The package adds at least 200 new rows. (check: `min_new_rows` = `200`)
+
+- **C-02** ΓÇö Duplicate ratio stays at or below 0.5. (check: `max_dup_ratio` = `0.5`)
+
+- **C-03** ΓÇö Hugging Face and Kaggle must both be among the providers. (check: `require_providers` = `['huggingface', 'kaggle']`)
+
+
+
+## Evaluation rules
+
+
+
+- (a) one result per declared criterion, exactly once.
+
+- (b) confidence = satisfied / declared.
+
+- (c) a min_test_pass_rate criterion never silently passes: without the
+
+  EXEC-1 `python_io_exec` stats it is unsatisfied with verifier-unavailable
+
+  evidence.
+
+- (d) confidence >= 0.75 routes to pass-to-architect unconditionally;
+
+  below: request-more, or exhausted/blocked when terminal.
+
+- accepted = confidence >= 0.75 AND mechanical-pass (no BLOCKED export
+
+  contributor, no view failures; REVIEW is owner-resolved, design D6).
+
+- approvals (D1): HARVESTED, records_saved > 0, export verdict ALLOWED;
+
+  REVIEW/BLOCKED excluded and surfaced in lessons_learned.jsonl.
+
+

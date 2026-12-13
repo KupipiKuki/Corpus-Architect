@@ -1,0 +1,59 @@
+SCHEMA CONSTRAINTS IN THE TWO SUBTREES: 54
+  PINNED   type           ('suitability_review',)                            <- suit_wrong_type
+  PINNED   additionalProperties ('suitability_review',)                            <- suit_extra_key
+  PINNED   required       ('suitability_review',)                            <- suit_missing_assessed
+  PINNED   required       ('suitability_review',)                            <- suit_missing_judge_model
+  PINNED   required       ('suitability_review',)                            <- suit_missing_score
+  PINNED   required       ('suitability_review',)                            <- suit_missing_aspects
+  PINNED   required       ('suitability_review',)                            <- suit_missing_sampled
+  PINNED   required       ('suitability_review',)                            <- suit_missing_reviewed_at
+  PINNED   type           ('suitability_review', 'assessed')                 <- suit_assessed_wrong_type
+  PINNED   type           ('suitability_review', 'judge_model')              <- suit_judge_model_wrong_type
+  PINNED   minLength      ('suitability_review', 'judge_model')              <- suit_judge_model_empty
+  PINNED   type           ('suitability_review', 'score')                    <- suit_score_wrong_type
+  PINNED   minimum        ('suitability_review', 'score')                    <- suit_score_below_zero
+  PINNED   maximum        ('suitability_review', 'score')                    <- suit_score_above_one
+  PINNED   type           ('suitability_review', 'aspects')                  <- suit_aspects_wrong_type
+  UNPINNED minItems       ('suitability_review', 'aspects')
+  PINNED   type           ('suitability_review', 'aspects', 0)               <- suit_aspect_wrong_type
+  PINNED   additionalProperties ('suitability_review', 'aspects', 0)               <- suit_aspect_extra_key
+  PINNED   required       ('suitability_review', 'aspects', 0)               <- suit_aspect_missing_name
+  PINNED   required       ('suitability_review', 'aspects', 0)               <- suit_aspect_missing_assessment
+  PINNED   required       ('suitability_review', 'aspects', 0)               <- suit_aspect_missing_key
+  PINNED   type           ('suitability_review', 'aspects', 0, 'name')       <- suit_aspect_name_wrong_type
+  PINNED   minLength      ('suitability_review', 'aspects', 0, 'name')       <- suit_aspect_name_empty
+  PINNED   type           ('suitability_review', 'aspects', 0, 'assessment') <- suit_aspect_assessment_wrong_type
+  PINNED   minLength      ('suitability_review', 'aspects', 0, 'assessment') <- suit_aspect_assessment_empty
+  PINNED   type           ('suitability_review', 'aspects', 0, 'evidence')   <- suit_aspect_evidence_wrong_type
+  PINNED   minLength      ('suitability_review', 'aspects', 0, 'evidence')   <- suit_aspect_evidence_empty
+  PINNED   type           ('suitability_review', 'sampled')                  <- suit_sampled_wrong_type
+  PINNED   type           ('suitability_review', 'sampled', 0)               <- suit_sampled_item_wrong_type
+  PINNED   pattern        ('suitability_review', 'sampled', 0)               <- suit_sampled_malformed_id
+  PINNED   type           ('suitability_review', 'reviewed_at')              <- suit_reviewed_at_wrong_type
+  PINNED   minLength      ('suitability_review', 'reviewed_at')              <- suit_reviewed_at_empty
+  PINNED   type           ('refine_proposal',)                               <- refine_wrong_type
+  PINNED   additionalProperties ('refine_proposal',)                               <- refine_extra_key
+  PINNED   anyOf          ('refine_proposal',)                               <- refine_no_proposal_at_all
+  PINNED   required       ('refine_proposal',)                               <- refine_missing_rationale
+  PINNED   required       ('refine_proposal',)                               <- refine_missing_based_on_criteria
+  PINNED   type           ('refine_proposal', 'rationale')                   <- refine_rationale_wrong_type
+  PINNED   minLength      ('refine_proposal', 'rationale')                   <- refine_rationale_empty
+  PINNED   type           ('refine_proposal', 'based_on_criteria')           <- refine_based_on_criteria_wrong_type
+  PINNED   minItems       ('refine_proposal', 'based_on_criteria')           <- refine_criteria_empty
+  PINNED   type           ('refine_proposal', 'based_on_criteria', 0)        <- refine_criteria_item_wrong_type
+  PINNED   pattern        ('refine_proposal', 'based_on_criteria', 0)        <- refine_criteria_bad_pattern
+  PINNED   type           ('refine_proposal', 'proposed_search')             <- refine_search_wrong_type
+  PINNED   minLength      ('refine_proposal', 'proposed_search')             <- refine_search_empty
+  PINNED   type           ('refine_proposal', 'proposed_shape')              <- refine_shape_wrong_type
+  PINNED   minProperties  ('refine_proposal', 'proposed_shape')              <- refine_shape_empty_object
+  PINNED   additionalProperties ('refine_proposal', 'proposed_shape')              <- refine_shape_extra_key
+  PINNED   type           ('refine_proposal', 'proposed_shape', 'modality')  <- refine_modality_wrong_type
+  PINNED   minLength      ('refine_proposal', 'proposed_shape', 'modality')  <- refine_modality_empty
+  PINNED   type           ('refine_proposal', 'proposed_shape', 'seq_len')   <- refine_seq_len_wrong_type
+  PINNED   minimum        ('refine_proposal', 'proposed_shape', 'seq_len')   <- refine_seq_len_zero
+  UNPINNED type           ('refine_proposal', 'proposed_shape', 'verifier')
+  PINNED   enum           ('refine_proposal', 'proposed_shape', 'verifier')  <- refine_unknown_verifier
+
+UNPINNED COUNT: 2
+    ('minItems', ('suitability_review', 'aspects'))
+    ('type', ('refine_proposal', 'proposed_shape', 'verifier'))

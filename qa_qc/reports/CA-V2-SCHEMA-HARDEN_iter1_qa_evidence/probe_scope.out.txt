@@ -1,0 +1,83 @@
+=== H5 loop.py: docstrings only, emitted text byte-identical ===
+PASS H5.a executable code identical to base (docstrings stripped) 
+PASS H5.b only the two docstrings changed (4 constant values in/out) changed=4
+      CHANGED CONSTANT (67 chars): 'Persist qaqc_protocol.md: v1 declares the criteria AS the protocol.'
+      CHANGED CONSTANT (573 chars): 'Persist qaqc_protocol.md: v1 declares the criteria AS the protocol.\n\n '
+      CHANGED CONSTANT (851 chars): 'The deterministic loop ΓÇö one attempt, end to end (design ┬º3, P1-P10).\n'
+      CHANGED CONSTANT (966 chars): 'The deterministic loop ΓÇö one attempt, end to end (design ┬º3, P1-P10).\n'
+PASS H5.c emitted protocol strings byte-identical n=8
+PASS H5.d the 'deterministic evaluation only' wording is in the emitted block ['criteria ARE the protocol; deterministic evaluation only ΓÇö the suitability']
+PASS H5.e the emitted block declares the criteria ARE the protocol 
+PASS H5.f the emitted block states the 0.75 gate is the owner rule 
+  EMITTED PROTOCOL LINES:
+    | 
+    | v1 CLI-wrapper protocol (docs/DESIGN_CLI_WRAPPER_V1.md ┬º1): the declared
+    | criteria ARE the protocol; deterministic evaluation only ΓÇö the suitability
+    | judgement beyond them is the primary architect's on a pass-to-architect
+    | verdict. Gate: confidence >= 0.75 (owner rule, CONTRACT.md ┬º9b/┬º9d).
+    | 
+    | ## Declared criteria
+    | 
+
+=== H5 module docstring truth ===
+PASS H5.f CA-V2-SCHEMA extended the schema additively with exactly two optional objects ['refine_proposal', 'suitability_review']
+PASS H5.g the invocation block is unchanged since the pre-CA-V2-SCHEMA base 
+PASS H5.h the two new objects are optional (not in the top-level required list) 
+PASS H5.i DESIGN_CLI_WRAPPER_V2.md has a section 4 
+PASS H5.j section 4 describes the suitability review 
+PASS H5.k section 4 declares the field ADDITIVE OPTIONAL (the docstring's citation) 
+PASS H5.l the schema itself calls the suitability score EVIDENCE, not the decision (supports 'ADVISORY') Suitability score in [0, 1], or null when not assessed. Evidence, not the acceptance decis
+PASS H5.m the schema describes the review as a judgement-layer record outside verdict Optional (CA-V2-SCHEMA, additive 2026-12-13; docs/DESIGN_CLI_WRAPPER_V2.md section 4). The
+PASS H5.n DESIGN_CLI_WRAPPER_V2.md is untouched vs base (fenced) 
+
+=== H6 byte-identity of fenced paths ===
+PASS H6 byte-identical: schemas/attempt_record.schema.json sha=49d680502cc3
+PASS H6 byte-identical: schemas/harvest_request.schema.json sha=99137e31d1b5
+PASS H6 byte-identical: docs/HARVEST_HANDOFF.md sha=fba09f881dbc
+PASS H6 byte-identical: docs/CONTRACT.md sha=92b76a315d16
+PASS H6 byte-identical: docs/DESIGN_CLI_WRAPPER_V2.md sha=d442288a1708
+PASS H6 byte-identical: README.md sha=7b9aed8fa23d
+PASS H6 byte-identical: LICENSE sha=1eb85fc97224
+PASS H6 byte-identical: .gitattributes sha=0a84e88e3b9f
+PASS H6 byte-identical: .gitignore sha=15436320b4f1
+PASS H6 byte-identical: .github/workflows/ci.yml sha=f6e8d02c950d
+PASS H6 byte-identical: pyproject.toml sha=51421eb14d65
+PASS H6 byte-identical: tests/fixtures/valid_attempt_record.json sha=99983df65260
+PASS H6 byte-identical: tests/fixtures/valid_attempt_record_below_gate.json sha=e342f20f0856
+PASS H6 byte-identical: tests/fixtures/valid_attempt_record_mechanical_fail.json sha=9194c3436669
+PASS H6 byte-identical: tests/fixtures/valid_attempt_record_suitability.json sha=fa01efe74e07
+PASS H6 byte-identical: tests/fixtures/valid_request.json sha=e1b94110d43a
+
+=== H6 version literals ===
+PASS H6.a __init__.py version literal still 0.3.0 
+PASS H6.b __init__.py untouched vs base 
+PASS H6.c pyproject version literal still 0.3.0 
+PASS H6.d pyproject untouched vs base 
+
+=== H6 EOL (CR) scan ===
+PASS H6.e CR=0 in corpus_architect/loop.py CR=0 bytes=13672
+PASS H6.e CR=0 in tests/test_schemas.py CR=0 bytes=62661
+PASS H6.e CR=0 in tests/fixtures/valid_attempt_record_refine_proposal.json CR=0 bytes=4962
+PASS H6.e CR=0 in qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_coder.md CR=0 bytes=16453
+
+=== H6 no print() in library code ===
+PASS H6.f no print() outside the CLI entry module []
+PASS H6.g cli.py (the only print() user) is byte-identical to base - pre-existing ['corpus_architect/cli.py:60 print(f"request OK: {request[\'request_id\']}")', 'corpus_architect/cli.py:65 print(f"error: {exc}", file=sys.stderr)', 'corpus_architect/cli.py:68 print(f"attempt_record: {result.attempt_dir / \'attempt_record.json\'}")', 'corpus_architect/cli.py:69 print(']
+PASS H6.h the task diff adds no print() 
+
+=== scope ===
+git status --porcelain:
+ M corpus_architect/loop.py
+ M tests/fixtures/valid_attempt_record_refine_proposal.json
+ M tests/test_schemas.py
+?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_coder.md
+?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_qa_evidence/
+
+FAIL H6.g working tree = the expected 3 modified + coder report (pre-QAQC) [' M corpus_architect/loop.py', ' M tests/fixtures/valid_attempt_record_refine_proposal.json', ' M tests/test_schemas.py', '?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_coder.md', '?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_qa_evidence/']
+worktrees:
+C:/Git/Corpus Architect                                             2812115 [main]
+C:/Users/jmc53/AppData/Local/Temp/opencode/ca_v2_schema_harden_base b65f399 (detached HEAD)
+
+
+PROBLEMS: 1
+   H6.g working tree = the expected 3 modified + coder report (pre-QAQC) [' M corpus_architect/loop.py', ' M tests/fixtures/valid_attempt_record_refine_proposal.json', ' M tests/test_schemas.py', '?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_coder.md', '?? qa_qc/reports/CA-V2-SCHEMA-HARDEN_iter1_qa_evidence/']

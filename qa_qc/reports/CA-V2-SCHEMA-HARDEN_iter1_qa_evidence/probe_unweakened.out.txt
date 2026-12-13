@@ -1,0 +1,17 @@
+base top-level defs: 108   current: 112
+REMOVED top-level names: []
+ADDED   top-level names: ['_assessed_review_is_conclusive', '_score_is_finite', 'test_assessed_true_iff_judge_model_and_score_present', 'test_nan_score_is_schema_legal_but_rejected_by_the_finite_predicate']
+PASS U1 no pre-existing top-level name removed []
+CHANGED pre-existing top-level nodes: ['SUITABILITY_NEGATIVES', 'REFINE_NEGATIVES']
+PASS U2 every pre-existing top-level node is AST-identical to base non-table changes: ['SUITABILITY_NEGATIVES', 'REFINE_NEGATIVES'] (the 2 tables are verified by U4/U5)
+base skip/xfail markers: []
+current skip/xfail markers: []
+PASS U3 no skip/xfail marker in the current test module []
+SUITABILITY_NEGATIVES: base=13 current=31  prior entries changed/removed=[]  new=['suit_wrong_type', 'suit_assessed_wrong_type', 'suit_judge_model_wrong_type', 'suit_aspects_wrong_type', 'suit_aspect_wrong_type', 'suit_aspect_name_wrong_type', 'suit_aspect_assessment_wrong_type', 'suit_aspect_evidence_wrong_type', 'suit_sampled_wrong_type', 'suit_sampled_item_wrong_type', 'suit_reviewed_at_wrong_type', 'suit_judge_model_empty', 'suit_aspect_name_empty', 'suit_aspect_assessment_empty', 'suit_aspect_evidence_empty', 'suit_reviewed_at_empty', 'suit_aspect_missing_name', 'suit_aspect_missing_assessment']
+PASS U4 SUITABILITY_NEGATIVES prior entries untouched []
+PASS U5 SUITABILITY_NEGATIVES gained exactly the declared new entries ['suit_aspect_assessment_empty', 'suit_aspect_assessment_wrong_type', 'suit_aspect_evidence_empty', 'suit_aspect_evidence_wrong_type', 'suit_aspect_missing_assessment', 'suit_aspect_missing_name', 'suit_aspect_name_empty', 'suit_aspect_name_wrong_type', 'suit_aspect_wrong_type', 'suit_aspects_wrong_type', 'suit_assessed_wrong_type', 'suit_judge_model_empty', 'suit_judge_model_wrong_type', 'suit_reviewed_at_empty', 'suit_reviewed_at_wrong_type', 'suit_sampled_item_wrong_type', 'suit_sampled_wrong_type', 'suit_wrong_type']
+REFINE_NEGATIVES: base=9 current=21  prior entries changed/removed=[]  new=['refine_wrong_type', 'refine_rationale_wrong_type', 'refine_based_on_criteria_wrong_type', 'refine_criteria_item_wrong_type', 'refine_search_wrong_type', 'refine_shape_wrong_type', 'refine_modality_wrong_type', 'refine_seq_len_wrong_type', 'refine_rationale_empty', 'refine_modality_empty', 'refine_shape_empty_object', 'refine_seq_len_zero']
+PASS U4 REFINE_NEGATIVES prior entries untouched []
+PASS U5 REFINE_NEGATIVES gained exactly the declared new entries ['refine_based_on_criteria_wrong_type', 'refine_criteria_item_wrong_type', 'refine_modality_empty', 'refine_modality_wrong_type', 'refine_rationale_empty', 'refine_rationale_wrong_type', 'refine_search_wrong_type', 'refine_seq_len_wrong_type', 'refine_seq_len_zero', 'refine_shape_empty_object', 'refine_shape_wrong_type', 'refine_wrong_type']
+
+PROBLEMS: 0

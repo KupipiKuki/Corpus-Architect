@@ -11,8 +11,9 @@ the tombstone on a TERMINAL outcome only (P10).
 The full rail (every subprocess invocation with phase/argv/exit_code/
 started/elapsed_s) rides the workspace as invocations.json; the attempt
 record's `invocation` block carries the decisive harvest call (the schema
-holds ONE invocation object — schemas/attempt_record.schema.json is
-byte-fenced).
+holds ONE invocation object; schemas/attempt_record.schema.json is no
+longer byte-fenced - CA-V2-SCHEMA extended it additively with two
+optional top-level objects, the invocation block unchanged).
 """
 
 from __future__ import annotations
@@ -81,7 +82,16 @@ def resolve_dirs(request: Mapping[str, Any], attempt: int | None) -> _Dirs:
 
 
 def write_protocol(request: Mapping[str, Any], attempt_dir: Path) -> Path:
-    """Persist qaqc_protocol.md: v1 declares the criteria AS the protocol."""
+    """Persist qaqc_protocol.md: v1 declares the criteria AS the protocol.
+
+    CA-V2-SCHEMA-HARDEN (audit finding 8): the "deterministic evaluation
+    only" wording in the emitted block below is v1 artifact text - part of
+    the persisted protocol file, not a comment - so it stays byte-identical.
+    Current truth: the v2 judge layer adds an ADVISORY suitability review
+    (attempt_record.suitability_review, docs/DESIGN_CLI_WRAPPER_V2.md 4) on
+    top of the deterministic evaluation; the declared criteria stay the
+    protocol and the 0.75 gate stays the owner rule.
+    """
     lines = [
         f"# QAQC protocol — {request['request_id']} attempt ({Path(attempt_dir).name})",
         "",

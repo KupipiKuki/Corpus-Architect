@@ -1,0 +1,34 @@
+type @ suitability_review                                  suit_wrong_type                    KILLED (suite RED) 1 failed, 132 deselected in 0.45s
+type @ suitability_review.assessed                         suit_assessed_wrong_type           KILLED (suite RED) 1 failed, 132 deselected in 0.29s
+type @ suitability_review.judge_model                      suit_judge_model_wrong_type        KILLED (suite RED) 1 failed, 132 deselected in 0.26s
+type @ suitability_review.aspects                          suit_aspects_wrong_type            KILLED (suite RED) 1 failed, 132 deselected in 0.28s
+type @ suitability_review.aspects.items                    suit_aspect_wrong_type             KILLED (suite RED) 1 failed, 132 deselected in 0.28s
+type @ suitability_review.aspects.items.name               suit_aspect_name_wrong_type        KILLED (suite RED) 1 failed, 132 deselected in 0.29s
+type @ suitability_review.aspects.items.assessment         suit_aspect_assessment_wrong_type  KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ suitability_review.aspects.items.evidence           suit_aspect_evidence_wrong_type    KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ suitability_review.sampled                          suit_sampled_wrong_type            KILLED (suite RED) 1 failed, 132 deselected in 0.31s
+type @ suitability_review.sampled.items                    suit_sampled_item_wrong_type       KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ suitability_review.reviewed_at                      suit_reviewed_at_wrong_type        KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ refine_proposal                                     refine_wrong_type                  KILLED (suite RED) 1 failed, 132 deselected in 0.28s
+type @ refine_proposal.rationale                           refine_rationale_wrong_type        KILLED (suite RED) 1 failed, 132 deselected in 0.26s
+type @ refine_proposal.based_on_criteria                   refine_based_on_criteria_wrong_type KILLED (suite RED) 1 failed, 132 deselected in 0.28s
+type @ refine_proposal.based_on_criteria.items             refine_criteria_item_wrong_type    KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ refine_proposal.proposed_search                     refine_search_wrong_type           KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+type @ refine_proposal.proposed_shape                      refine_shape_wrong_type            KILLED (suite RED) 1 failed, 132 deselected in 0.29s
+type @ refine_proposal.proposed_shape.modality             refine_modality_wrong_type         KILLED (suite RED) 1 failed, 132 deselected in 0.26s
+type @ refine_proposal.proposed_shape.seq_len              refine_seq_len_wrong_type          KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+minLength @ suitability_review.judge_model                 suit_judge_model_empty             KILLED (suite RED) 1 failed, 132 deselected in 0.26s
+minLength @ suitability_review.aspects.items.name          suit_aspect_name_empty             KILLED (suite RED) 1 failed, 132 deselected in 0.26s
+minLength @ suitability_review.aspects.items.assessment    suit_aspect_assessment_empty       KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+minLength @ suitability_review.aspects.items.evidence      suit_aspect_evidence_empty         KILLED (suite RED) 1 failed, 132 deselected in 0.27s
+minLength @ suitability_review.reviewed_at                 suit_reviewed_at_empty             KILLED (suite RED) 1 failed, 132 deselected in 0.33s
+minLength @ refine_proposal.rationale                      refine_rationale_empty             KILLED (suite RED) 1 failed, 132 deselected in 0.58s
+minLength @ refine_proposal.proposed_shape.modality        refine_modality_empty              KILLED (suite RED) 1 failed, 132 deselected in 0.56s
+required(name) @ suitability_review.aspects.items          suit_aspect_missing_name           KILLED (suite RED) 1 failed, 132 deselected in 0.45s
+required(assessment) @ suitability_review.aspects.items    suit_aspect_missing_assessment     KILLED (suite RED) 1 failed, 132 deselected in 0.51s
+minProperties @ refine_proposal.proposed_shape             refine_shape_empty_object          KILLED (suite RED) 1 failed, 132 deselected in 0.45s
+minimum @ refine_proposal.proposed_shape.seq_len           refine_seq_len_zero                KILLED (suite RED) 1 failed, 132 deselected in 0.43s
+
+CONTROL (unmutated copy, full test_schemas.py): rc=0 133 passed in 0.61s
+MUTATIONS TESTED: 30   KILLED: 30   SURVIVED: 0
+scratch removed: True
