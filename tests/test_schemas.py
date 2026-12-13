@@ -13,6 +13,15 @@ retired from the enum in iteration 3).
 Semantic: the cross-field rules of docs/HARVEST_HANDOFF.md section 4.1, which
 JSON Schema cannot express, checked on the valid fixtures and doc examples.
 
+CA-V2-SCHEMA (additive judgement layer, 2026-12-13): the two optional top-level
+objects suitability_review and refine_proposal, pinned with two new positive
+fixtures and 22 further anchored negatives, plus four semantic pins (score and
+judge_model nullity coupling, the inconclusive assessed:false review shape,
+refine_proposal => outcome "refine", and the proposed_shape.verifier enum
+drift pin against harvest_request.shape.verifier). The three pre-existing
+fixtures and the doc example stay byte-identical and validate unchanged - the
+extension is additive.
+
 Document: section 4.1's normative prose is pinned too (the gate-routing block,
 rule (d)'s sentences, the documented outcome vocabulary, and the absence of the
 inverse "regardless of confidence" route), so a doc-only edit that contradicts
@@ -84,6 +93,13 @@ VALID_RECORD_BELOW_GATE = _load(FIXTURE_DIR / "valid_attempt_record_below_gate.j
 # the export gate, outcome still pass-to-architect. Schema-VALID; mechanical_pass is
 # NOT a field here (the schema is closed and does not carry it; the pin models it).
 VALID_RECORD_MECHANICAL_FAIL = _load(FIXTURE_DIR / "valid_attempt_record_mechanical_fail.json")
+# CA-V2-SCHEMA: the two new positive fixtures for the additive judgement layer.
+# valid_attempt_record_suitability.json carries a suitability_review (assessed
+# true, non-null judge_model/score, aspects >= 1, sampled >= 1);
+# valid_attempt_record_refine_proposal.json carries a refine_proposal on a
+# refine-outcome record with both proposed_search and proposed_shape.
+VALID_RECORD_SUITABILITY = _load(FIXTURE_DIR / "valid_attempt_record_suitability.json")
+VALID_RECORD_REFINE_PROPOSAL = _load(FIXTURE_DIR / "valid_attempt_record_refine_proposal.json")
 
 REQUEST_VALIDATOR = Draft202012Validator(REQUEST_SCHEMA)
 RECORD_VALIDATOR = Draft202012Validator(ATTEMPT_SCHEMA)
@@ -134,6 +150,8 @@ def _all_valid_records() -> list[dict]:
         VALID_RECORD,
         VALID_RECORD_BELOW_GATE,
         VALID_RECORD_MECHANICAL_FAIL,
+        VALID_RECORD_SUITABILITY,
+        VALID_RECORD_REFINE_PROPOSAL,
         _doc_example(RECORD_HEADING),
     ]
 
@@ -838,3 +856,215 @@ def test_below_gate_fixture_exercises_the_acceptance_criteria_duality() -> None:
         for r in VALID_RECORD_BELOW_GATE["verdict"]["criteria_results"]
     }
     assert results["C-01"] is False and results["C-02"] is True
+
+
+# ------------------------------------ CA-V2-SCHEMA: judgement-layer fields
+# The two optional top-level objects (docs/DESIGN_CLI_WRAPPER_V2.md section 4,
+# owner-approved 2026-12-13): suitability_review and refine_proposal. The two
+# new positive fixtures pin the shape; 22 anchored negatives pin the closures
+# (required lists, additionalProperties:false, bounds, patterns, the anyOf);
+# optionality and the unchanged required lists pin the additive-only rule;
+# the four semantic pins cover what JSON Schema cannot express (three
+# cross-field protocol rules and the verifier-enum drift pin).
+
+
+def test_suitability_review_fixture_validates() -> None:
+    RECORD_VALIDATOR.validate(VALID_RECORD_SUITABILITY)
+    REQUEST_VALIDATOR.validate(VALID_RECORD_SUITABILITY["handoff"])
+    review = VALID_RECORD_SUITABILITY["suitability_review"]
+    # S4 positive shape: assessed true, non-null judge_model and score,
+    # >= 1 aspect, >= 1 sampled id, reviewed_at.
+    assert review["assessed"] is True
+    assert isinstance(review["judge_model"], str) and review["judge_model"]
+    assert isinstance(review["score"], (int, float)) and 0 <= review["score"] <= 1
+    assert len(review["aspects"]) >= 1
+    assert len(review["sampled"]) >= 1
+    assert review["reviewed_at"]
+
+
+def test_refine_proposal_fixture_validates() -> None:
+    RECORD_VALIDATOR.validate(VALID_RECORD_REFINE_PROPOSAL)
+    REQUEST_VALIDATOR.validate(VALID_RECORD_REFINE_PROPOSAL["handoff"])
+    proposal = VALID_RECORD_REFINE_PROPOSAL["refine_proposal"]
+    # S4 positive shape: a refine outcome, non-empty rationale, >= 1 criterion,
+    # and both proposal sides present (the anyOf accepts either alone).
+    assert VALID_RECORD_REFINE_PROPOSAL["outcome"] == "refine"
+    assert proposal["rationale"]
+    assert len(proposal["based_on_criteria"]) >= 1
+    assert proposal["proposed_search"]
+    assert proposal["proposed_shape"]
+
+
+def test_v1_records_validate_with_neither_new_field() -> None:
+    # S3: a v1 record carrying neither new field validates unchanged - the
+    # three pre-existing fixtures and the fenced doc example, untouched.
+    for record in (
+        VALID_RECORD,
+        VALID_RECORD_BELOW_GATE,
+        VALID_RECORD_MECHANICAL_FAIL,
+        _doc_example(RECORD_HEADING),
+    ):
+        assert "suitability_review" not in record
+        assert "refine_proposal" not in record
+        RECORD_VALIDATOR.validate(record)
+
+
+def test_new_judgement_fields_are_optional() -> None:
+    # S3: stripping both new fields from the new fixtures leaves valid
+    # records - the fields are optional, not fixtures-only side effects.
+    for fixture in (VALID_RECORD_SUITABILITY, VALID_RECORD_REFINE_PROPOSAL):
+        record = copy.deepcopy(fixture)
+        record.pop("suitability_review", None)
+        record.pop("refine_proposal", None)
+        RECORD_VALIDATOR.validate(record)
+
+
+def test_extension_is_additive_required_lists_unchanged() -> None:
+    # S3/S7: no existing required list changed; the verdict triple and the
+    # counters-only measured stay as-is and closed; the new objects are closed.
+    assert ATTEMPT_SCHEMA["additionalProperties"] is False
+    assert ATTEMPT_SCHEMA["required"] == [
+        "request_id", "attempt", "handoff", "invocation", "package", "measured", "verdict", "outcome",
+    ]
+    verdict = ATTEMPT_SCHEMA["properties"]["verdict"]
+    assert verdict["additionalProperties"] is False
+    assert verdict["required"] == [
+        "accepted", "decided_at", "confidence", "criteria_results", "approved_datasets",
+    ]
+    assert ATTEMPT_SCHEMA["properties"]["suitability_review"]["additionalProperties"] is False
+    assert ATTEMPT_SCHEMA["properties"]["refine_proposal"]["additionalProperties"] is False
+
+
+SUITABILITY_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
+    # Base: VALID_RECORD_SUITABILITY. Each pinned to keyword + instance path.
+    "suit_missing_assessed": (_delete(("suitability_review", "assessed")), "required", ("suitability_review",)),
+    "suit_missing_judge_model": (_delete(("suitability_review", "judge_model")), "required", ("suitability_review",)),
+    "suit_missing_score": (_delete(("suitability_review", "score")), "required", ("suitability_review",)),
+    "suit_missing_aspects": (_delete(("suitability_review", "aspects")), "required", ("suitability_review",)),
+    "suit_missing_sampled": (_delete(("suitability_review", "sampled")), "required", ("suitability_review",)),
+    "suit_missing_reviewed_at": (_delete(("suitability_review", "reviewed_at")), "required", ("suitability_review",)),
+    "suit_extra_key": (_set(("suitability_review", "reviewer"), "x"), "additionalProperties", ("suitability_review",)),
+    "suit_aspect_extra_key": (_set(("suitability_review", "aspects", 0, "verdict"), "x"), "additionalProperties", ("suitability_review", "aspects", 0)),
+    "suit_aspect_missing_key": (_delete(("suitability_review", "aspects", 0, "evidence")), "required", ("suitability_review", "aspects", 0)),
+    "suit_score_above_one": (_set(("suitability_review", "score"), 1.01), "maximum", ("suitability_review", "score")),
+    "suit_score_below_zero": (_set(("suitability_review", "score"), -0.01), "minimum", ("suitability_review", "score")),
+    "suit_score_wrong_type": (_set(("suitability_review", "score"), "0.82"), "type", ("suitability_review", "score")),
+    "suit_sampled_malformed_id": (_set(("suitability_review", "sampled", 0), "nvidia python instruct"), "pattern", ("suitability_review", "sampled", 0)),
+}
+
+
+def _drop_both_proposals(doc: dict) -> None:
+    """The anyOf witness: a proposal that proposes neither search nor shape."""
+    del doc["refine_proposal"]["proposed_search"]
+    del doc["refine_proposal"]["proposed_shape"]
+
+
+REFINE_NEGATIVES: dict[str, tuple[Mutator, str, tuple]] = {
+    # Base: VALID_RECORD_REFINE_PROPOSAL (a refine outcome carrying both
+    # proposal sides). Each pinned to keyword + instance path.
+    "refine_missing_rationale": (_delete(("refine_proposal", "rationale")), "required", ("refine_proposal",)),
+    "refine_missing_based_on_criteria": (_delete(("refine_proposal", "based_on_criteria")), "required", ("refine_proposal",)),
+    "refine_extra_key": (_set(("refine_proposal", "decided_by"), "x"), "additionalProperties", ("refine_proposal",)),
+    "refine_shape_extra_key": (_set(("refine_proposal", "proposed_shape", "beam_size"), 2), "additionalProperties", ("refine_proposal", "proposed_shape")),
+    "refine_search_empty": (_set(("refine_proposal", "proposed_search"), ""), "minLength", ("refine_proposal", "proposed_search")),
+    "refine_criteria_bad_pattern": (_set(("refine_proposal", "based_on_criteria", 0), "C-1"), "pattern", ("refine_proposal", "based_on_criteria", 0)),
+    "refine_criteria_empty": (_set(("refine_proposal", "based_on_criteria"), []), "minItems", ("refine_proposal", "based_on_criteria")),
+    "refine_unknown_verifier": (_set(("refine_proposal", "proposed_shape", "verifier"), "python_exec"), "enum", ("refine_proposal", "proposed_shape", "verifier")),
+    # The anyOf: at least one of proposed_search / proposed_shape is required.
+    "refine_no_proposal_at_all": (_drop_both_proposals, "anyOf", ("refine_proposal",)),
+}
+
+
+@pytest.mark.parametrize("name", list(SUITABILITY_NEGATIVES))
+def test_suitability_review_negative_cases(name: str) -> None:
+    mutate, keyword, prefix = SUITABILITY_NEGATIVES[name]
+    doc = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    mutate(doc)
+    _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
+
+
+@pytest.mark.parametrize("name", list(REFINE_NEGATIVES))
+def test_refine_proposal_negative_cases(name: str) -> None:
+    mutate, keyword, prefix = REFINE_NEGATIVES[name]
+    doc = copy.deepcopy(VALID_RECORD_REFINE_PROPOSAL)
+    mutate(doc)
+    _assert_rejected(RECORD_VALIDATOR, doc, name, keyword, prefix)
+
+
+def _score_nullity_matches_judge(review: dict) -> bool:
+    """Pin (a): score is None iff judge_model is None. Protocol, not schema."""
+    return (review["score"] is None) == (review["judge_model"] is None)
+
+
+def test_score_is_none_iff_judge_model_is_none() -> None:
+    for record in _all_valid_records():
+        review = record.get("suitability_review")
+        if review is not None:
+            assert _score_nullity_matches_judge(review), record["request_id"]
+    # Schema-legal incoherent shapes: JSON Schema has no cross-field condition
+    # here, so the semantic check rejects what the validator accepts.
+    for judge, score in ((None, 0.62), ("google/gemini-3-flash", None)):
+        record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+        record["suitability_review"]["judge_model"] = judge
+        record["suitability_review"]["score"] = score
+        RECORD_VALIDATOR.validate(record)
+        assert _score_nullity_matches_judge(record["suitability_review"]) is False
+
+
+def test_inconclusive_review_validates() -> None:
+    # Pin (b): the assessed:false inconclusive path - null judge_model/score,
+    # empty aspects/sampled - validates (nullable types, minItems 0), and the
+    # pin (a) predicate stands for it.
+    record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    record["suitability_review"] = {
+        "assessed": False,
+        "judge_model": None,
+        "score": None,
+        "aspects": [],
+        "sampled": [],
+        "reviewed_at": "2026-12-13T11:05:00Z",
+    }
+    RECORD_VALIDATOR.validate(record)
+    assert _score_nullity_matches_judge(record["suitability_review"])
+
+
+def _proposal_matches_outcome(record: dict) -> bool:
+    """Pin (c): refine_proposal present => outcome == "refine". Protocol rule."""
+    return "refine_proposal" not in record or record["outcome"] == "refine"
+
+
+def test_refine_proposal_implies_refine_outcome() -> None:
+    for record in _all_valid_records():
+        assert _proposal_matches_outcome(record), record["request_id"]
+    # The witness exists, and the incoherent shape is schema-legal: attaching
+    # the proposal to a pass-to-architect record validates while the semantic
+    # predicate rejects it (which is why the rule needs this pin).
+    assert "refine_proposal" in VALID_RECORD_REFINE_PROPOSAL
+    record = copy.deepcopy(VALID_RECORD_SUITABILITY)
+    record["refine_proposal"] = copy.deepcopy(VALID_RECORD_REFINE_PROPOSAL["refine_proposal"])
+    RECORD_VALIDATOR.validate(record)
+    assert _proposal_matches_outcome(record) is False
+
+
+def test_proposed_shape_verifier_enum_equals_harvest_request_verifier_enum() -> None:
+    # Pin (d): the drift pin - read BOTH schemas and compare the enum sets.
+    # A verifier added to one spelling only fails here, exactly like the
+    # CA-V2-CARRIES version drift pin guards two version literals.
+    proposed = ATTEMPT_SCHEMA["properties"]["refine_proposal"]["properties"]["proposed_shape"]["properties"]["verifier"]["enum"]
+    requested = REQUEST_SCHEMA["properties"]["shape"]["properties"]["verifier"]["enum"]
+    assert set(proposed) == set(requested)
+    assert len(proposed) == len(set(proposed)) == 5
+
+
+def test_sampled_pattern_is_the_qualified_dataset_key_spelling() -> None:
+    # S1: sampled reuses the verdict.approved_datasets pattern verbatim.
+    sampled = ATTEMPT_SCHEMA["properties"]["suitability_review"]["properties"]["sampled"]["items"]["pattern"]
+    approved = ATTEMPT_SCHEMA["properties"]["verdict"]["properties"]["approved_datasets"]["items"]["pattern"]
+    assert sampled == approved == r"^([a-z0-9][a-z0-9-]*:)?[^/\s]+/[^/\s]+$"
+
+
+def test_based_on_criteria_pattern_is_the_criterion_id_spelling() -> None:
+    # S2: based_on_criteria reuses the harvest_request criteria.id spelling.
+    proposed = ATTEMPT_SCHEMA["properties"]["refine_proposal"]["properties"]["based_on_criteria"]["items"]["pattern"]
+    declared = REQUEST_SCHEMA["properties"]["criteria"]["items"]["properties"]["id"]["pattern"]
+    assert proposed == declared == "^C-[0-9]{2,}$"
