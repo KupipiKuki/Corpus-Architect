@@ -128,7 +128,10 @@ def _load_json(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _harvest_failure_outcome(harvest_exit: int) -> str:
+def _harvest_failure_outcome() -> str:
+    """CA-V2-CARRIES (f): the dead harvest_exit param removed — every harvest
+    failure (nonzero exit, or exit 0 with no manifest) routes blocked; the
+    exit code is never itself a verdict (D5)."""
     return "blocked"
 
 
@@ -139,12 +142,18 @@ def run_attempt(
     attempt: int | None = None,
     *,
     backoff_s: float = runner.HARVEST_BACKOFF_BASE_S,
+    max_attempts: int = runner.HARVEST_MAX_ATTEMPTS,
 ) -> AttemptResult:
     """Execute one attempt of the deterministic loop and persist everything.
 
     `request` must already be load_request()-validated. Returns the
     AttemptResult; raises CorpusArchitectError on workspace/record faults.
+    CA-V2-CARRIES (f): `max_attempts` (the D5 exit-2 retry budget) is
+    threaded into the retry and into the exit-2 reason — no hardcoded lie
+    when a caller overrides it.
     """
+    if max_attempts < 1:
+        raise CorpusArchitectError(f"max_attempts must be >= 1, got {max_attempts}")
     harvester = Path(harvester)
     if not harvester.is_file():
         raise CorpusArchitectError(f"harvester script not found: {harvester}")
@@ -177,6 +186,7 @@ def run_attempt(
             kaggle_config=generated["kaggle_config"],
             discovery_config=generated["discovery_config"],
             backoff_s=backoff_s,
+            max_attempts=max_attempts,
         )
     )
     harvest_invocation = rail[-1]
@@ -213,11 +223,11 @@ def run_attempt(
             f"mechanical-pass {mechanical} ({mechanical_note})"
         )
     else:
-        outcome = _harvest_failure_outcome(harvest_exit)
+        outcome = _harvest_failure_outcome()
         accepted = False
         if harvest_exit == 2:
             reason = (
-                f"harvest refused: run lock held (exit 2) after {runner.HARVEST_MAX_ATTEMPTS} "
+                f"harvest refused: run lock held (exit 2) after {max_attempts} "
                 "bounded attempts (D5) — retry exhausted, never a verdict from exit 2"
             )
         elif harvest_exit == 0:
@@ -236,7 +246,11 @@ def run_attempt(
         "invocation": invocation_block,
         "package": {
             "manifest": (output_dir / MANIFEST_FILENAME).as_posix(),
-            "staging_dir": (output_dir / "staging").as_posix(),
+            # CA-V2-CARRIES (e): the harvester stages PER CATEGORY —
+            # <output_dir>/<category>/staging (reference :3868, :5577, :8194;
+            # live attempt confirms harvested_datasets/<cat>/staging). The old
+            # <output_dir>/staging path never existed.
+            "staging_dir": (output_dir / category / "staging").as_posix(),
             "export_report": (
                 (output_dir / EXPORT_REPORT_FILENAME).as_posix()
                 if export_report is not None

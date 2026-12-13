@@ -31,6 +31,11 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+# CA-V2-CARRIES (g): this suite previously RE-DECLARED the owner gate as an
+# independent literal; nothing pinned it to the wrapper's value (threshold-
+# drift gap). The gate constant now flows from its single production source.
+from corpus_architect import evaluate
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 HANDOFF_DOC = REPO_ROOT / "docs" / "HARVEST_HANDOFF.md"
@@ -42,7 +47,10 @@ SECTION_41_HEADING = "### 4.1 Criteria, confidence, and the 0.75 gate"
 SECTION_5_HEADING = "## 5. Operational constraints"
 
 # Owner gate (CONTRACT.md 9b/9d) - an owner rule, not a request field.
-CONFIDENCE_GATE = 0.75
+# CA-V2-CARRIES (g): aliased to evaluate.CONFIDENCE_GATE (no independent
+# re-declaration); test_gate_constant_pinned below cross-checks the OWNER
+# VALUE, so neither the alias nor the rule can drift silently.
+CONFIDENCE_GATE = evaluate.CONFIDENCE_GATE
 
 # The harvester's qualified_dataset_key spelling (CONTRACT.md 9d decision 3).
 QUALIFIED_KEY = re.compile(r"^([a-z0-9][a-z0-9-]*:)?[^/\s]+/[^/\s]+$")
@@ -580,6 +588,52 @@ def test_below_gate_record_sits_below_the_gate() -> None:
     assert confidence < CONFIDENCE_GATE
     assert confidence == pytest.approx(2 / 4)
     assert VALID_RECORD_BELOW_GATE["outcome"] == "refine"
+
+
+def test_gate_constant_pinned_to_the_wrapper_and_the_owner_value() -> None:
+    # CA-V2-CARRIES (g): the schema suite's gate is no longer an independent
+    # re-declaration - it IS evaluate.CONFIDENCE_GATE (single production
+    # source, import above) - and the OWNER RULE itself stays 0.75
+    # (CONTRACT.md 9b/9d). Drift in either direction fails here.
+    assert CONFIDENCE_GATE == evaluate.CONFIDENCE_GATE == 0.75
+
+
+def test_near_gate_record_lands_in_the_drift_band() -> None:
+    # CA-V2-CARRIES (g): closes the threshold-drift gap the auditor found -
+    # no fixture in [0.7, 0.75). A constructed 7/10 = 0.7 record is schema-
+    # legal and routes BELOW the gate (request-more/refine, never pass-to-
+    # architect), pinned against the PRODUCTION gate: if
+    # evaluate.CONFIDENCE_GATE ever dropped to <= 0.7 the band assertion
+    # fails instead of silently re-routing this shape upward.
+    record = copy.deepcopy(VALID_RECORD)
+    criteria = [
+        {
+            "id": f"C-{index:02d}",
+            "description": "near-gate witness criterion",
+            "check": {"type": "min_new_rows", "value": 200},
+        }
+        for index in range(1, 11)
+    ]
+    results = [
+        {
+            "criterion_id": f"C-{index:02d}",
+            "satisfied": index <= 7,
+            "evidence": f"synthetic near-gate witness {index}",
+        }
+        for index in range(1, 11)
+    ]
+    record["handoff"]["criteria"] = criteria
+    record["verdict"]["criteria_results"] = results
+    record["verdict"]["confidence"] = 7 / 10  # 0.7, inside the band
+    record["outcome"] = "request-more"
+    REQUEST_VALIDATOR.validate(record["handoff"])
+    RECORD_VALIDATOR.validate(record)
+    confidence = record["verdict"]["confidence"]
+    assert confidence == pytest.approx(0.7)
+    assert 0.7 <= confidence < evaluate.CONFIDENCE_GATE
+    assert confidence < CONFIDENCE_GATE
+    assert record["outcome"] != "pass-to-architect"
+    assert _routes_through_the_gate(record)  # rule (d) below-gate direction
 
 
 def test_below_gate_terminal_routes_are_legal() -> None:

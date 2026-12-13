@@ -15,9 +15,11 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,7 @@ from corpus_architect.configgen import (
     CONFIG_CATEGORY_KEYS,
     CONFIG_HARVESTER_KEYS,
     CONFIG_LOCAL_LLM_KEYS,
+    OUTPUT_DIRNAME,
     generate_configs,
     resolve_llm,
 )
@@ -41,8 +44,13 @@ VALID_REQUEST = json.loads((FIXTURE_DIR / "valid_request.json").read_text(encodi
 ATTEMPT_SCHEMA = json.loads((REPO_ROOT / "schemas" / "attempt_record.schema.json").read_text(encoding="utf-8"))
 RECORD_VALIDATOR = Draft202012Validator(ATTEMPT_SCHEMA)
 
+# CA-V2-CARRIES (d): the read-only reference path is env-overridable via
+# CA_HARVESTER_REFERENCE; the default is the local harvester checkout.
 HARVESTER_REFERENCE = Path(
-    r"C:\Git\Dataset Harvester\gemma_dataset_harvester.py"
+    os.environ.get(
+        "CA_HARVESTER_REFERENCE",
+        r"C:\Git\Dataset Harvester\gemma_dataset_harvester.py",
+    )
 )
 
 CATEGORY = VALID_REQUEST["category"]
@@ -103,6 +111,13 @@ if phase == "harvest":
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "harvest_manifest.json").write_text(
             json.dumps(spec["manifest"]), encoding="utf-8")
+        # CA-V2-CARRIES (e): mirror the harvester's per-category staging
+        # layout <output_dir>/<category>/staging (reference :3868, :5577).
+        category = flag("--category")
+        if category:
+            staging_dir = out_dir / category / "staging"
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            (staging_dir / "sample.jsonl").write_text("{}\\n", encoding="utf-8")
     sys.exit(code)
 
 if phase == "export-check":
@@ -321,7 +336,7 @@ def test_optional_config_files_only_when_present(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(
     not HARVESTER_REFERENCE.is_file(),
-    reason="harvester reference tree not present (CA_HARVESTER_REFERENCE path)",
+    reason="no harvester reference file at the CA_HARVESTER_REFERENCE path (env-overridable)",
 )
 def test_generated_config_passes_the_real_harvester_validate_config(tmp_path: Path) -> None:
     # P3's hard requirement, against the READ-ONLY reference (import in
@@ -341,6 +356,50 @@ def test_generated_config_passes_the_real_harvester_validate_config(tmp_path: Pa
     )
     cfg = yaml.safe_load(Path(generated["config"]).read_text(encoding="utf-8"))
     hv.validate_config(cfg)  # raises ConfigError on any drift
+
+
+def test_harvester_reference_honours_the_env_var(tmp_path: Path) -> None:
+    # CA-V2-CARRIES (d): the literal is a DEFAULT; CA_HARVESTER_REFERENCE is
+    # actually read at import. Re-execute this module in a fresh interpreter
+    # with the env set and pin that HARVESTER_REFERENCE follows the env (at
+    # the base commit the lookup did not exist and the literal always won).
+    probe = tmp_path / "some-other-harvester.py"
+    probe.write_text("print('probe')\n", encoding="utf-8")
+    env = dict(os.environ, CA_HARVESTER_REFERENCE=str(probe))
+    code = (
+        "import importlib.util\n"
+        "spec = importlib.util.spec_from_file_location('cw_probe', "
+        + repr(str(Path(__file__)))
+        + ")\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "print(mod.HARVESTER_REFERENCE)\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code], cwd=str(REPO_ROOT), env=env,
+        capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert Path(proc.stdout.strip()) == probe
+
+
+@pytest.mark.skipif(
+    not HARVESTER_REFERENCE.is_file(),
+    reason="no harvester reference file at the CA_HARVESTER_REFERENCE path (env-overridable)",
+)
+def test_provider_mirror_pins_the_harvester_semantics() -> None:
+    # CA-V2-CARRIES (a): evaluate.provider_of_dataset_id reproduces the
+    # harvester's provider_of_dataset_id (reference :7623) exactly — the
+    # widened-providers derivation stands on that mirror (import in TESTS
+    # ONLY; the wrapper never imports the harvester).
+    spec = importlib.util.spec_from_file_location("_hv_provider_ref", HARVESTER_REFERENCE)
+    assert spec is not None and spec.loader is not None
+    hv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hv)
+    assert evaluate._QUALIFIED_KEY_PROVIDERS == frozenset(hv.QUALIFIED_KEY_PROVIDERS)
+    assert evaluate._HF_PROVIDER == hv.HF_PROVIDER
+    for dataset_id in ("org/raw-hf", "kaggle:org/pin", "weird:literal", "a:b:c", "unknown", ""):
+        assert evaluate.provider_of_dataset_id(dataset_id) == hv.provider_of_dataset_id(dataset_id), dataset_id
 
 
 def test_llm_resolves_from_file_with_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -431,6 +490,38 @@ def test_exit2_recovers_within_retry_budget(tmp_path: Path, monkeypatch: pytest.
     assert result.record["outcome"] != "blocked"
 
 
+def test_exit2_custom_max_attempts_reason_names_actual_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CA-V2-CARRIES (f): the caller's budget is threaded into the retry AND
+    # the exit-2 reason — no hardcoded HARVEST_MAX_ATTEMPTS lie on override.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec(harvest_exits=[2, 2, 2]))
+    result = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0, max_attempts=2
+    )
+    harvests = [entry for entry in harness.phases() if entry["phase"] == "harvest"]
+    assert len(harvests) == 2  # the actual budget ran, not the default 3
+    record = result.record
+    assert record["outcome"] == "blocked"
+    assert "after 2 bounded attempts" in record["verdict"]["reason"]
+    assert "3 bounded attempts" not in record["verdict"]["reason"]
+    RECORD_VALIDATOR.validate(record)
+
+
+def test_exit2_default_reason_matches_default_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # CA-V2-CARRIES (f) pin: with no override the reason names the D5 default.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec(harvest_exits=[2, 2, 2]))
+    result = _run(harness, _criteria_request())
+    reason = result.record["verdict"]["reason"]
+    assert f"after {runner.HARVEST_MAX_ATTEMPTS} bounded attempts" in reason
+
+
+def test_run_attempt_rejects_nonpositive_max_attempts(tmp_path: Path) -> None:
+    # CA-V2-CARRIES (f): the threaded budget is guarded like the other knobs.
+    with pytest.raises(CorpusArchitectError, match="max_attempts"):
+        loop.run_attempt(_criteria_request(), tmp_path / "missing.py", _llm(), max_attempts=0)
+
+
 def test_exit1_blocked_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     harness = _Harness(tmp_path, monkeypatch, _success_spec(harvest_exits=[1]))
     result = _run(harness, _request())
@@ -443,6 +534,31 @@ def test_exit1_blocked_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     phases = [entry["phase"] for entry in harness.phases()]
     assert "export-check" not in phases
     assert phases[-1] == "clear-request"
+    RECORD_VALIDATOR.validate(record)
+
+
+def test_exit0_without_manifest_blocked_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # CA-V2-CARRIES (c): pin the loop's exit-0-no-manifest branch (loop.py
+    # :223-224 at base). Behavior unchanged — a clean exit that produced no
+    # package is blocked (terminal, tombstone cleared) with a schema-valid
+    # record; it was simply untested.
+    spec = {"harvest_exits": [0], "export_exit": 0}  # exits 0, writes nothing
+    harness = _Harness(tmp_path, monkeypatch, spec)
+    result = _run(harness, _criteria_request())
+    record = result.record
+    assert record["invocation"]["exit_code"] == 0
+    assert record["outcome"] == "blocked"
+    assert record["verdict"]["accepted"] is False
+    assert record["verdict"]["confidence"] == 0.0
+    assert "exited 0" in record["verdict"]["reason"]
+    assert "no harvest_manifest.json" in record["verdict"]["reason"]
+    assert all(r["satisfied"] is False for r in record["verdict"]["criteria_results"])
+    assert not (result.attempt_dir / OUTPUT_DIRNAME / "harvest_manifest.json").exists()
+    assert record["package"]["export_report"] is None
+    # terminal: the tombstone is cleared (blocked closes the request)
+    assert [entry["phase"] for entry in harness.phases()] == [
+        "open-request", "harvest", "export-check", "clear-request",
+    ]
     RECORD_VALIDATOR.validate(record)
 
 
@@ -491,6 +607,70 @@ def test_dup_ratio_null_on_zero_denominator() -> None:
     measured = evaluate.measure(_manifest(summary=_summary(train_rows=0, eval_rows=0, duplicates_skipped=0)), CATEGORY)
     assert measured["dup_ratio"] is None
     assert measured["new_rows"] == 0
+
+
+# --- CA-V2-CARRIES (a): providers from dataset-id provenance, not only dups ---
+
+def test_providers_include_kaggle_with_zero_skipped_duplicates() -> None:
+    # A provider with no skipped duplicates still appears: the kaggle:-prefixed
+    # dataset-id is the source (base read ONLY nonzero duplicate_sources -> []).
+    manifest = _manifest(
+        summary=_summary(duplicates_skipped=0, duplicate_sources={"huggingface": 0, "kaggle": 0}),
+        datasets=[_dataset("kaggle:some-org/py-drills")],
+    )
+    assert evaluate.measure(manifest, CATEGORY)["providers"] == ["kaggle"]
+
+
+def test_providers_huggingface_for_fresh_all_hf_package() -> None:
+    # HF sidecars carry no provider key; the raw dataset-id is the source
+    # (HV :4103-4113). A fresh all-HF package yields huggingface.
+    manifest = _manifest(
+        summary=_summary(duplicates_skipped=0, duplicate_sources={"huggingface": 0, "kaggle": 0}),
+        datasets=[_dataset("nvidia/python-instruct"), _dataset("okopen/openorca")],
+    )
+    assert evaluate.measure(manifest, CATEGORY)["providers"] == ["huggingface"]
+
+
+def test_providers_category_scoped_union_of_both_sources() -> None:
+    # Both sources compose (dataset-id spelling UNION nonzero duplicate_sources)
+    # and stay scoped to this category's entries.
+    manifest = _manifest(
+        summary=_summary(duplicate_sources={"huggingface": 5, "kaggle": 0}),
+        datasets=[_dataset("kaggle:org/x"), _dataset("nvidia/y"), _dataset("zzz/other")],
+    )
+    manifest["datasets"][2]["category"] = "other-category"
+    assert evaluate.measure(manifest, CATEGORY)["providers"] == ["huggingface", "kaggle"]
+
+
+def test_require_providers_consumes_the_widened_set() -> None:
+    # require_providers judges the widened providers: kaggle required, zero
+    # skipped kaggle duplicates, kaggle present via dataset-id spelling.
+    manifest = _manifest(
+        summary=_summary(duplicates_skipped=0, duplicate_sources={"huggingface": 0, "kaggle": 0}),
+        datasets=[_dataset("kaggle:some-org/py-drills")],
+    )
+    measured = evaluate.measure(manifest, CATEGORY)
+    results = evaluate.evaluate_criteria(
+        {"shape": {"verifier": "python_ast_exec"}, "criteria": [
+            {"id": "C-03", "description": "d", "check": {"type": "require_providers", "providers": ["kaggle"]}},
+        ]},
+        measured, True, None,
+    )
+    assert results[0]["satisfied"] is True
+    assert "missing none" in results[0]["evidence"]
+
+
+def test_e2e_widened_providers_persist_in_the_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fake-harvester e2e witnesses the widened providers in the persisted,
+    # schema-valid record (battery requirement).
+    manifest = _manifest(
+        summary=_summary(duplicates_skipped=0, duplicate_sources={"huggingface": 0, "kaggle": 0}),
+        datasets=[_dataset("kaggle:some-org/py-drills"), _dataset("nvidia/python-instruct")],
+    )
+    harness = _Harness(tmp_path, monkeypatch, _success_spec(manifest=manifest))
+    record = _run(harness, _criteria_request()).record
+    assert record["measured"]["providers"] == ["huggingface", "kaggle"]
+    RECORD_VALIDATOR.validate(record)
 
 
 # -------------------------------------------------- criteria (P7, rule c)
@@ -598,6 +778,30 @@ def test_confidence_boundary_075_routes_pass_to_architect(tmp_path: Path, monkey
     assert "architect_decision" not in record  # v1 never sets it
 
 
+def test_near_gate_confidence_070_routes_below_the_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # CA-V2-CARRIES (g): the [0.7, 0.75) drift band, routed by the REAL gate.
+    # 10 declared criteria, 7 satisfied (min_new_rows bars met/missed against
+    # new_rows = 312) -> confidence 7/10 = 0.7 < evaluate.CONFIDENCE_GATE:
+    # request-more, never pass-to-architect. If the gate ever dropped to
+    # <= 0.7 this witness flips and the suite fails.
+    criteria = [
+        {
+            "id": f"C-{index:02d}",
+            "description": "near-gate witness criterion",
+            "check": {"type": "min_new_rows", "value": 100 if index <= 7 else 100000},
+        }
+        for index in range(1, 11)
+    ]
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    record = _run(harness, _request(criteria=criteria)).record
+    assert record["verdict"]["confidence"] == pytest.approx(7 / 10) == 0.7
+    assert 0.7 <= record["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
+    assert record["outcome"] == "request-more"
+    assert record["outcome"] != "pass-to-architect"
+    assert record["verdict"]["accepted"] is False
+    RECORD_VALIDATOR.validate(record)
+
+
 def test_below_gate_routes_request_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     harness = _Harness(tmp_path, monkeypatch, _success_spec(manifest=_manifest(summary=_summary(train_rows=50, eval_rows=10, duplicates_skipped=400))))
     record = _run(harness, _criteria_request()).record
@@ -660,6 +864,41 @@ def test_view_failures_fail_mechanical_pass(tmp_path: Path, monkeypatch: pytest.
     assert record["verdict"]["accepted"] is False  # 3/4 confidence but mechanical fail
 
 
+def test_view_failure_note_counts_one_source() -> None:
+    # CA-V2-CARRIES (b): view_failures_total IS the sum of the per-category
+    # lists (HV :10981-10983) — the base read BOTH and the note doubled the
+    # count. A composed 1-failure report reads as 1, not 2; the boolean
+    # (mechanical fail) is unchanged.
+    report = _export_report(view_failures_total=1)
+    report["categories"][CATEGORY]["view_failures"] = ["python/train.jsonl: unreadable view"]
+    passed, note = evaluate.mechanical_pass(report)
+    assert passed is False
+    assert "1 view failure(s)" in note
+    assert "2 view failure(s)" not in note
+    # clean report: unchanged boolean and count
+    clean_passed, clean_note = evaluate.mechanical_pass(_export_report())
+    assert clean_passed is True
+    assert "0 view failure(s)" in clean_note
+    # absent top-level total: the per-category lists are the single source
+    fallback = {"schema": 1, "mode": "export-check",
+                "categories": {CATEGORY: {"view_failures": ["v1", "v2"], "contributors": []}}}
+    fallback_passed, fallback_note = evaluate.mechanical_pass(fallback)
+    assert fallback_passed is False
+    assert "2 view failure(s)" in fallback_note
+
+
+def test_view_failure_note_single_source_e2e(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The composed-shape report through the full loop: the persisted reason
+    # names the TRUE failure count once.
+    report = _export_report(view_failures_total=1)
+    report["categories"][CATEGORY]["view_failures"] = ["python/train.jsonl: unreadable view"]
+    harness = _Harness(tmp_path, monkeypatch, _success_spec(export_exit=3, export_report=report))
+    record = _run(harness, _criteria_request()).record
+    assert "1 view failure(s)" in record["verdict"]["reason"]
+    assert "2 view failure(s)" not in record["verdict"]["reason"]
+    assert record["verdict"]["accepted"] is False
+
+
 def test_d1_approvals_harvested_saved_allowed_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     datasets = [
         _dataset("org/allowed", records_saved=12),
@@ -692,6 +931,21 @@ def test_attempt_record_persisted_and_valid(tmp_path: Path, monkeypatch: pytest.
     assert record["request_id"] == REQUEST_ID
     assert record["handoff"] == _criteria_request()  # the request as issued, verbatim
     assert record["verdict"]["protocol"].endswith("qaqc_protocol.md")
+
+
+def test_staging_dir_records_true_per_category_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # CA-V2-CARRIES (e): package.staging_dir names the REAL staging location —
+    # <output_dir>/<category>/staging (created by the fake, mirroring the
+    # harvester layout) — not the non-existent flat <output_dir>/staging.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    result = _run(harness, _criteria_request())
+    recorded = Path(result.record["package"]["staging_dir"])
+    assert recorded == result.attempt_dir / OUTPUT_DIRNAME / CATEGORY / "staging"
+    assert recorded.is_dir()
+    assert (recorded / "sample.jsonl").is_file()
+    # the old convention path is gone (never created, never recorded)
+    assert not (result.attempt_dir / OUTPUT_DIRNAME / "staging").exists()
+    RECORD_VALIDATOR.validate(result.record)
 
 
 def test_request_and_protocol_persisted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -810,6 +1064,25 @@ def test_console_module_help() -> None:
     assert proc.returncode == 0
     assert "usage: corpus-architect" in proc.stdout
     assert "run" in proc.stdout and "validate" in proc.stdout
+
+
+def test_version_drift_pin() -> None:
+    # CA-V2-CARRIES iter2 (V2): pyproject [project] version, the package
+    # __version__ that cli.py --version reads, and the live --version output
+    # are ONE truth. No hard-coded version literal here — a third pin is
+    # exactly what caused V1 (bumping pyproject alone left the binary
+    # printing 0.1.0 from the stale package attribute).
+    with (REPO_ROOT / "pyproject.toml").open("rb") as fh:
+        declared = tomllib.load(fh)["project"]["version"]
+    import corpus_architect
+
+    assert corpus_architect.__version__ == declared
+    proc = subprocess.run(
+        [sys.executable, "-m", "corpus_architect", "--version"],
+        cwd=str(REPO_ROOT), capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert corpus_architect.__version__ in proc.stdout
 
 
 def test_wrapper_never_imports_the_harvester() -> None:

@@ -20,6 +20,13 @@ CONFIDENCE_GATE = 0.75
 # The harvester's qualified_dataset_key spelling (attempt_record schema).
 APPROVED_ID_RE = re.compile(r"^([a-z0-9][a-z0-9-]*:)?[^/\s]+/[^/\s]+$")
 
+# Mirror of the harvester's QUALIFIED_KEY_PROVIDERS (read-only reference
+# :7620) and HF_PROVIDER: HF ids are stored RAW, every other provider mints
+# "<provider>:<id>". CA-V2-CARRIES (a): measure derives per-dataset provider
+# provenance with these semantics (the wrapper never imports the harvester).
+_QUALIFIED_KEY_PROVIDERS = frozenset({"kaggle"})
+_HF_PROVIDER = "huggingface"
+
 # EXEC-1B stats keys read from per-dataset executed_test_stats
 # (harvester reference :3299-3311; the io_exec verifier's measurements).
 _IO_EXEC_VERIFIER = "python_io_exec"
@@ -41,19 +48,44 @@ def _as_int(value: Any) -> int:
     return max(value, 0)
 
 
+def provider_of_dataset_id(dataset_id: str) -> str:
+    """Mirror of the harvester's provider_of_dataset_id (reference :7623).
+
+    Rule: text before the FIRST ':' naming a qualified provider (today:
+    "kaggle:..." -> "kaggle") -> that provider; EVERYTHING else ->
+    "huggingface" (HF ids are stored raw, so a colon string that names no
+    qualified provider, and colon-free ids, are the HF identity).
+    """
+    prefix, sep, _rest = str(dataset_id).partition(":")
+    if sep and prefix in _QUALIFIED_KEY_PROVIDERS:
+        return prefix
+    return _HF_PROVIDER
+
+
 def measure(manifest: Mapping[str, Any] | None, category: str) -> dict[str, Any]:
-    """P6: counters from the manifest category summary (evidence, not judgement)."""
+    """P6: counters from the manifest (evidence, not judgement).
+
+    CA-V2-CARRIES (a): providers are the dataset-id provenance of this
+    category's per-dataset entries (the dataset-id IS the source spelling —
+    HF sidecars carry no provider key) UNION the nonzero duplicate_sources
+    keys, so a provider with no skipped duplicates still appears.
+    """
     summary = category_summary(manifest, category) or {}
     new_rows = _as_int(summary.get("train_rows")) + _as_int(summary.get("eval_rows"))
     duplicates = _as_int(summary.get("duplicates_skipped"))
     denominator = duplicates + new_rows
     dup_ratio = (duplicates / denominator) if denominator else None
-    providers = sorted(
+    providers = {
+        provider_of_dataset_id(entry["dataset_id"])
+        for entry in ((manifest or {}).get("datasets") or [])
+        if isinstance(entry, dict) and entry.get("category") == category and entry.get("dataset_id")
+    }
+    providers |= {
         str(provider)
         for provider, count in (summary.get("duplicate_sources") or {}).items()
         if _as_int(count) > 0
-    )
-    return {"new_rows": new_rows, "dup_ratio": dup_ratio, "providers": providers}
+    }
+    return {"new_rows": new_rows, "dup_ratio": dup_ratio, "providers": sorted(providers)}
 
 
 def executed_test_stats(manifest: Mapping[str, Any] | None, category: str) -> tuple[int, int] | None:
@@ -128,7 +160,7 @@ def evaluate_criteria(
             missing = [p for p in check["providers"] if p not in providers]
             satisfied = not missing
             evidence = (
-                f"manifest: duplicate_sources providers {providers}; "
+                f"manifest: providers from dataset-id provenance + duplicate_sources {providers}; "
                 f"required {list(check['providers'])} missing {missing if missing else 'none'}"
             )
         elif check_type == "min_test_pass_rate":
@@ -175,16 +207,28 @@ def mechanical_pass(export_report: Mapping[str, Any] | None) -> tuple[bool, str]
     REVIEW is owner-resolved, not a mechanical failure (design D6). A
     missing report cannot clear mechanical-pass (CONTRACT.md §3: this
     layer never accepts what the export gate refused).
+
+    CA-V2-CARRIES (b): ONE view-failure source. The harvester composes the
+    top-level view_failures_total FROM the per-category lists (reference
+    :10981-10983), so reading both double-counts the same failures; the
+    top-level total is trusted when present, else the lists are summed.
     """
     if export_report is None:
         return False, "export_gate_report.json was not produced"
     blocked = 0
     review = 0
-    view_failures = int(export_report.get("view_failures_total") or 0)
+    total = export_report.get("view_failures_total")
+    if isinstance(total, int) and not isinstance(total, bool):
+        view_failures = max(total, 0)
+    else:
+        view_failures = sum(
+            len(cat_report.get("view_failures") or [])
+            for cat_report in (export_report.get("categories") or {}).values()
+            if isinstance(cat_report, dict)
+        )
     for cat_report in (export_report.get("categories") or {}).values():
         if not isinstance(cat_report, dict):
             continue
-        view_failures += len(cat_report.get("view_failures") or [])
         for contributor in cat_report.get("contributors") or []:
             verdict = str(contributor.get("verdict", ""))
             if verdict == "BLOCKED":

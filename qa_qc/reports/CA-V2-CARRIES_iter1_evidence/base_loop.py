@@ -1,0 +1,302 @@
+"""The deterministic loop — one attempt, end to end (design §3, P1-P10).
+
+Sequence per invocation (D4: exactly one attempt; the caller re-invokes):
+validate + full-match the request (done by the caller), resolve the
+attempt workspace, persist request.json + qaqc_protocol.md, generate the
+configs, open the tombstone, harvest (with the D5 exit-2 retry), export-
+check, collect + measure + evaluate + route, persist and schema-validate
+attempt_record.json, append the lessons_learned.jsonl entry, then clear
+the tombstone on a TERMINAL outcome only (P10).
+
+The full rail (every subprocess invocation with phase/argv/exit_code/
+started/elapsed_s) rides the workspace as invocations.json; the attempt
+record's `invocation` block carries the decisive harvest call (the schema
+holds ONE invocation object — schemas/attempt_record.schema.json is
+byte-fenced).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Mapping, NamedTuple
+
+from . import evaluate, runner
+from .configgen import OUTPUT_DIRNAME, generate_configs
+from .errors import CorpusArchitectError, WorkspaceError
+from .request import validate_attempt_record
+
+RECORD_FILENAME = "attempt_record.json"
+REQUEST_FILENAME = "request.json"
+PROTOCOL_FILENAME = "qaqc_protocol.md"
+RAIL_FILENAME = "invocations.json"
+LESSONS_FILENAME = "lessons_learned.jsonl"
+MANIFEST_FILENAME = "harvest_manifest.json"
+EXPORT_REPORT_FILENAME = "export_gate_report.json"
+
+# P10: outcomes that close the request (tombstone cleared); request-more
+# (and the v2 refine route) leave it OPEN for the caller's re-invocation.
+TERMINAL_OUTCOMES = frozenset({"pass-to-architect", "exhausted", "blocked"})
+
+_ATTEMPT_DIR_RE = re.compile(r"^attempt-([0-9]+)$")
+
+
+class AttemptResult(NamedTuple):
+    """The loop's deliverables: the persisted record and its locations."""
+
+    record: dict[str, Any]
+    attempt_dir: Path
+    request_dir: Path
+    rail: list[dict[str, Any]]
+
+
+class _Dirs(NamedTuple):
+    attempt_dir: Path
+    request_dir: Path
+    attempt: int
+
+
+def resolve_dirs(request: Mapping[str, Any], attempt: int | None) -> _Dirs:
+    """Workspace layout per the attempts/<request>/attempt-<n>/ convention.
+
+    workspace.request_dir either already names the attempt dir (its last
+    component is attempt-<n>) or is the request-level dir the attempt dir
+    is created under. --attempt N overrides the embedded/derived number.
+    """
+    raw = request["workspace"]["request_dir"]
+    base = Path(raw)
+    if not raw.strip() or base.is_absolute():
+        raise CorpusArchitectError(
+            f"workspace.request_dir must be a relative path under the working directory, got {raw!r}"
+        )
+    match = _ATTEMPT_DIR_RE.match(base.name)
+    default_attempt = int(match.group(1)) if match else 1
+    number = default_attempt if attempt is None else attempt
+    if number < 1:
+        raise CorpusArchitectError(f"--attempt must be >= 1, got {number}")
+    if match:
+        return _Dirs(attempt_dir=base.parent / f"attempt-{number}", request_dir=base.parent, attempt=number)
+    return _Dirs(attempt_dir=base / f"attempt-{number}", request_dir=base, attempt=number)
+
+
+def write_protocol(request: Mapping[str, Any], attempt_dir: Path) -> Path:
+    """Persist qaqc_protocol.md: v1 declares the criteria AS the protocol."""
+    lines = [
+        f"# QAQC protocol — {request['request_id']} attempt ({Path(attempt_dir).name})",
+        "",
+        "v1 CLI-wrapper protocol (docs/DESIGN_CLI_WRAPPER_V1.md §1): the declared",
+        "criteria ARE the protocol; deterministic evaluation only — the suitability",
+        "judgement beyond them is the primary architect's on a pass-to-architect",
+        "verdict. Gate: confidence >= 0.75 (owner rule, CONTRACT.md §9b/§9d).",
+        "",
+        "## Declared criteria",
+        "",
+    ]
+    for criterion in request["criteria"]:
+        check = criterion["check"]
+        detail = check.get("value", check.get("providers"))
+        lines.append(f"- **{criterion['id']}** — {criterion['description']} "
+                     f"(check: `{check['type']}` = `{detail}`)")
+    lines += [
+        "",
+        "## Evaluation rules",
+        "",
+        "- (a) one result per declared criterion, exactly once.",
+        "- (b) confidence = satisfied / declared.",
+        "- (c) a min_test_pass_rate criterion never silently passes: without the",
+        "  EXEC-1 `python_io_exec` stats it is unsatisfied with verifier-unavailable",
+        "  evidence.",
+        "- (d) confidence >= 0.75 routes to pass-to-architect unconditionally;",
+        "  below: request-more, or exhausted/blocked when terminal.",
+        "- accepted = confidence >= 0.75 AND mechanical-pass (no BLOCKED export",
+        "  contributor, no view failures; REVIEW is owner-resolved, design D6).",
+        "- approvals (D1): HARVESTED, records_saved > 0, export verdict ALLOWED;",
+        "  REVIEW/BLOCKED excluded and surfaced in lessons_learned.jsonl.",
+        "",
+    ]
+    path = attempt_dir / PROTOCOL_FILENAME
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def _load_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _harvest_failure_outcome(harvest_exit: int) -> str:
+    return "blocked"
+
+
+def run_attempt(
+    request: Mapping[str, Any],
+    harvester: Path | str,
+    llm: Mapping[str, str],
+    attempt: int | None = None,
+    *,
+    backoff_s: float = runner.HARVEST_BACKOFF_BASE_S,
+) -> AttemptResult:
+    """Execute one attempt of the deterministic loop and persist everything.
+
+    `request` must already be load_request()-validated. Returns the
+    AttemptResult; raises CorpusArchitectError on workspace/record faults.
+    """
+    harvester = Path(harvester)
+    if not harvester.is_file():
+        raise CorpusArchitectError(f"harvester script not found: {harvester}")
+    request_id = request["request_id"]
+    category = request["category"]
+    dirs = resolve_dirs(request, attempt)
+    try:
+        dirs.attempt_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise WorkspaceError(f"attempt workspace could not be created: {exc}") from exc
+
+    handoff = json.loads(json.dumps(request))  # the request as issued, verbatim
+    (dirs.attempt_dir / REQUEST_FILENAME).write_text(
+        json.dumps(handoff, indent=2) + "\n", encoding="utf-8"
+    )
+    protocol_path = write_protocol(request, dirs.attempt_dir)
+    generated = generate_configs(request, dirs.attempt_dir, llm)
+    config_path = generated["config"]
+    output_dir = dirs.attempt_dir / OUTPUT_DIRNAME
+
+    rail: list[dict[str, Any]] = []
+    rail.append(runner.open_request(harvester, config_path, request_id))
+    rail.extend(
+        runner.harvest_with_retry(
+            harvester,
+            config_path,
+            category,
+            request["limits"]["timeout_seconds"],
+            request["limits"]["workers"],
+            kaggle_config=generated["kaggle_config"],
+            discovery_config=generated["discovery_config"],
+            backoff_s=backoff_s,
+        )
+    )
+    harvest_invocation = rail[-1]
+    harvest_exit = harvest_invocation["exit_code"]
+
+    manifest: dict[str, Any] | None = None
+    export_report: dict[str, Any] | None = None
+    if harvest_exit == 0:
+        rail.append(runner.export_check(harvester, config_path))
+        manifest = _load_json(output_dir / MANIFEST_FILENAME)
+        export_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
+
+    package_ok = manifest is not None
+    measured = evaluate.measure(manifest, category)
+    stats = evaluate.executed_test_stats(manifest, category)
+    criteria_results = evaluate.evaluate_criteria(request, measured, package_ok, stats)
+    confidence = evaluate.confidence_of(criteria_results)
+    mechanical, mechanical_note = evaluate.mechanical_pass(export_report if package_ok else None)
+    approved, excluded = evaluate.dataset_approvals(manifest, export_report, category)
+
+    if harvest_exit == 0 and package_ok:
+        if confidence >= evaluate.CONFIDENCE_GATE:
+            outcome = "pass-to-architect"
+        elif evaluate.source_exhaustion(
+            evaluate.category_summary(manifest, category), measured["new_rows"]
+        ):
+            outcome = "exhausted"
+        else:
+            outcome = "request-more"
+        accepted = confidence >= evaluate.CONFIDENCE_GATE and mechanical
+        reason = (
+            f"{sum(1 for r in criteria_results if r['satisfied'])}/{len(criteria_results)} "
+            f"criteria satisfied (confidence {round(confidence, 4)}); "
+            f"mechanical-pass {mechanical} ({mechanical_note})"
+        )
+    else:
+        outcome = _harvest_failure_outcome(harvest_exit)
+        accepted = False
+        if harvest_exit == 2:
+            reason = (
+                f"harvest refused: run lock held (exit 2) after {runner.HARVEST_MAX_ATTEMPTS} "
+                "bounded attempts (D5) — retry exhausted, never a verdict from exit 2"
+            )
+        elif harvest_exit == 0:
+            reason = "harvest exited 0 but no harvest_manifest.json was produced — no package"
+        else:
+            reason = f"harvest failed (exit {harvest_exit}) — no package returned"
+
+    invocation_block = {
+        key: harvest_invocation[key] for key in ("argv", "exit_code", "started", "elapsed_s")
+    }
+    record: dict[str, Any] = {
+        "request_id": request_id,
+        "attempt": dirs.attempt,
+        "handoff": handoff,
+        "generated": generated,
+        "invocation": invocation_block,
+        "package": {
+            "manifest": (output_dir / MANIFEST_FILENAME).as_posix(),
+            "staging_dir": (output_dir / "staging").as_posix(),
+            "export_report": (
+                (output_dir / EXPORT_REPORT_FILENAME).as_posix()
+                if export_report is not None
+                else None
+            ),
+        },
+        "measured": measured,
+        "verdict": {
+            "accepted": accepted,
+            "reason": reason,
+            "protocol": protocol_path.as_posix(),
+            "decided_at": runner.utc_now(),
+            "confidence": confidence,
+            "criteria_results": criteria_results,
+            "approved_datasets": approved,
+        },
+        "outcome": outcome,
+    }
+    validate_attempt_record(record)
+    (dirs.attempt_dir / RECORD_FILENAME).write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8"
+    )
+    _append_lessons(dirs, record, request, excluded)
+
+    if outcome in TERMINAL_OUTCOMES:
+        rail.append(runner.clear_request(harvester, config_path, request_id))
+    (dirs.attempt_dir / RAIL_FILENAME).write_text(
+        json.dumps(rail, indent=2) + "\n", encoding="utf-8"
+    )
+    return AttemptResult(record=record, attempt_dir=dirs.attempt_dir, request_dir=dirs.request_dir, rail=rail)
+
+
+def _append_lessons(
+    dirs: _Dirs,
+    record: Mapping[str, Any],
+    request: Mapping[str, Any],
+    excluded: list[dict[str, str]],
+) -> None:
+    """P9: structured facts only (v1 has no feedback loop) at request level."""
+    verdict = record["verdict"]
+    entry = {
+        "request_id": record["request_id"],
+        "attempt": record["attempt"],
+        "recorded_at": verdict["decided_at"],
+        "ask": {
+            "category": request["category"],
+            "search_query": request["search"][0],
+            "verifier": request["shape"]["verifier"],
+            "criteria": [criterion["id"] for criterion in request["criteria"]],
+        },
+        "measured": record["measured"],
+        "verdict": {
+            "accepted": verdict["accepted"],
+            "confidence": verdict["confidence"],
+            "criteria": {result["criterion_id"]: result["satisfied"] for result in verdict["criteria_results"]},
+        },
+        "outcome": record["outcome"],
+        "approved_datasets": verdict["approved_datasets"],
+        "excluded_datasets": excluded,
+    }
+    lessons_path = dirs.request_dir / LESSONS_FILENAME
+    with lessons_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")

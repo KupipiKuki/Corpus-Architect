@@ -1,0 +1,29 @@
+...............................................................F........ [ 53%]
+..............................................................           [100%]
+================================== FAILURES ===================================
+___________________________ test_version_drift_pin ____________________________
+
+    def test_version_drift_pin() -> None:
+        # CA-V2-CARRIES iter2 (V2): pyproject [project] version, the package
+        # __version__ that cli.py --version reads, and the live --version output
+        # are ONE truth. No hard-coded version literal here ù a third pin is
+        # exactly what caused V1 (bumping pyproject alone left the binary
+        # printing 0.1.0 from the stale package attribute).
+        with (REPO_ROOT / "pyproject.toml").open("rb") as fh:
+            declared = tomllib.load(fh)["project"]["version"]
+        import corpus_architect
+    
+>       assert corpus_architect.__version__ == declared
+E       AssertionError: assert '0.1.0' == '0.2.0'
+E         
+E         - 0.2.0
+E         ?   ^
+E         + 0.1.0
+E         ?   ^
+
+tests\test_cli_wrapper.py:1079: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_cli_wrapper.py::test_version_drift_pin - AssertionError: as...
+1 failed, 133 passed in 27.39s
+
+EXIT=1
