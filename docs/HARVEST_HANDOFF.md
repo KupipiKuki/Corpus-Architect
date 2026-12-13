@@ -247,8 +247,11 @@ different questions and must not be read as one signal. `confidence` is the
 package — this layer cannot accept what the harvester refused to export
 (`CONTRACT.md` §3). `outcome` is the **routing** the gate produces (rule (d)):
 who decides next, not whether the data was judged good. Hence
-`accepted == (confidence >= 0.75)` on every well-formed record, pinned by
-`test_accepted_equals_the_gate_judgement`.
+`accepted == (confidence >= 0.75 AND mechanical-pass)` on every well-formed
+record: a mechanically-failed record at or above the gate has `accepted: false`
+while its `outcome` stays `pass-to-architect` — rule (d) routes on confidence
+alone and the mechanical veto lands on `accepted`. Pinned, with the
+mechanical-fail case exercised, by `test_accepted_equals_the_gate_judgement`.
 
 **Protocol rules.** JSON Schema cannot express the cross-field rules (a), (b),
 (d), (e) — nor the (f) precondition that `architect_decision` follows a

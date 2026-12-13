@@ -72,6 +72,10 @@ ATTEMPT_SCHEMA = _load(REPO_ROOT / "schemas" / "attempt_record.schema.json")
 VALID_REQUEST = _load(FIXTURE_DIR / "valid_request.json")
 VALID_RECORD = _load(FIXTURE_DIR / "valid_attempt_record.json")
 VALID_RECORD_BELOW_GATE = _load(FIXTURE_DIR / "valid_attempt_record_below_gate.json")
+# CA-DOC-1 (D3): the mechanical-fail shape - confidence at 1.0, accepted vetoed by
+# the export gate, outcome still pass-to-architect. Schema-VALID; mechanical_pass is
+# NOT a field here (the schema is closed and does not carry it; the pin models it).
+VALID_RECORD_MECHANICAL_FAIL = _load(FIXTURE_DIR / "valid_attempt_record_mechanical_fail.json")
 
 REQUEST_VALIDATOR = Draft202012Validator(REQUEST_SCHEMA)
 RECORD_VALIDATOR = Draft202012Validator(ATTEMPT_SCHEMA)
@@ -118,7 +122,28 @@ def _doc_example(heading: str) -> dict:
 
 
 def _all_valid_records() -> list[dict]:
-    return [VALID_RECORD, VALID_RECORD_BELOW_GATE, _doc_example(RECORD_HEADING)]
+    return [
+        VALID_RECORD,
+        VALID_RECORD_BELOW_GATE,
+        VALID_RECORD_MECHANICAL_FAIL,
+        _doc_example(RECORD_HEADING),
+    ]
+
+
+# CA-DOC-1 (D2): the verdict triple splits the mechanical veto (`accepted`) from the
+# confidence routing (`outcome`, rule (d)). `mechanical_pass` is protocol state, not
+# an attempt_record field - the schema is closed (additionalProperties:false) and
+# deliberately does not carry it - so the canonical pin models it per record: every
+# record above is mechanically clean except VALID_RECORD_MECHANICAL_FAIL, the veto
+# witness that makes the mechanical conjunct load-bearing.
+_MECHANICAL_FAIL_ID = VALID_RECORD_MECHANICAL_FAIL["request_id"]
+
+
+def _records_with_mechanical_pass() -> list[tuple[dict, bool]]:
+    return [
+        (record, record["request_id"] != _MECHANICAL_FAIL_ID)
+        for record in _all_valid_records()
+    ]
 
 
 # ----------------------------------------------------------- doc prose helpers
@@ -240,6 +265,14 @@ def test_below_gate_record_fixture_validates() -> None:
 
 def test_below_gate_record_embeds_a_valid_request() -> None:
     REQUEST_VALIDATOR.validate(VALID_RECORD_BELOW_GATE["handoff"])
+
+
+def test_mechanical_fail_record_fixture_validates() -> None:
+    # CA-DOC-1 (D3): the mechanical-fail shape is schema-VALID - the veto is a
+    # protocol rule the semantic pin enforces, not something the record encodes
+    # (no new fields; the schema is deliberately not coupled accepted->confidence).
+    RECORD_VALIDATOR.validate(VALID_RECORD_MECHANICAL_FAIL)
+    REQUEST_VALIDATOR.validate(VALID_RECORD_MECHANICAL_FAIL["handoff"])
 
 
 def test_record_embeds_the_valid_request() -> None:
@@ -681,11 +714,29 @@ def test_handoff_docs_carry_no_inverse_gate_route() -> None:
 def test_accepted_equals_the_gate_judgement() -> None:
     # RC4 (audit F4): the triple is defined in 4.1 and pinned here - `accepted` is
     # the suitability judgement, `outcome` only says who decides next.
-    for record in _all_valid_records():
-        judgement = record["verdict"]["confidence"] >= CONFIDENCE_GATE
-        assert record["verdict"]["accepted"] is judgement, record["request_id"]
+    # CA-DOC-1 (D2) STRENGTHENING, per the CA-LOOP-1 auditor ruling (flag a): the
+    # pinned general rule is now `accepted == (confidence >= CONFIDENCE_GATE AND
+    # mechanical_pass)` - the conjunct the 4.1 definition always had. The clean
+    # fixtures are mechanical-pass True; VALID_RECORD_MECHANICAL_FAIL sits at
+    # confidence 1.0 (>= gate) with accepted false and outcome pass-to-architect,
+    # so dropping the mechanical conjunct (the pre-CA-DOC-1 assertion
+    # `accepted is (confidence >= gate)`) FAILS on that record. This is a
+    # strengthening, not a weakening: the old clean-fixture sweep is preserved in
+    # full and one witness record extends it.
+    for record, mechanical_pass in _records_with_mechanical_pass():
+        gate = record["verdict"]["confidence"] >= CONFIDENCE_GATE
+        assert record["verdict"]["accepted"] is (gate and mechanical_pass), record["request_id"]
     assert VALID_RECORD["verdict"]["accepted"] is True  # exactly on the gate
     assert VALID_RECORD_BELOW_GATE["verdict"]["accepted"] is False
+    # The witness: at/above the gate the confidence conjunct alone is True while
+    # accepted is False - the mechanical veto is what separates the two, and the
+    # rule-(d) routing stands: outcome is pass-to-architect despite the veto.
+    fail = VALID_RECORD_MECHANICAL_FAIL
+    assert fail["verdict"]["confidence"] >= CONFIDENCE_GATE
+    assert fail["verdict"]["accepted"] is False
+    assert fail["outcome"] == "pass-to-architect"
+    assert fail["verdict"]["approved_datasets"] == []  # a BLOCKED export approves nothing
+    assert (fail["verdict"]["confidence"] >= CONFIDENCE_GATE) is not fail["verdict"]["accepted"]
 
 
 def test_submit_rules_name_at_least_one_approved_dataset() -> None:
