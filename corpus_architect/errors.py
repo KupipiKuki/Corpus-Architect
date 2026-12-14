@@ -34,3 +34,7 @@ class JudgeConfigError(CorpusArchitectError):
 
 class JudgeResponseError(CorpusArchitectError):
     """The advisory judge endpoint returned an unusable response (J4/J5)."""
+
+
+class FeedbackError(CorpusArchitectError):
+    """The read-only lessons summary could not be produced (CA-V2-FEEDBACK)."""

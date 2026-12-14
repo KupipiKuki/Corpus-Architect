@@ -1,0 +1,28 @@
+CA-V2-FEEDBACK — F4 mutant falsification (run 2026-12-14, CODER iteration 1)
+Method: COPIES ONLY. A lab copy of corpus_architect/ + tests/ + schemas/
++ pyproject.toml was built under mutant_lab/ (evidence dir); each mutant was
+applied to the LAB copy of corpus_architect/feedback.py, pytest
+tests/test_feedback.py was run IN THE LAB, and the lab copy was restored
+byte-identical after each run. The live working tree was never modified.
+
+Baseline (unmutated lab copy): 21 passed.
+
+MUTANT (a) flat outcome counts (per-outcome counting replaced with `attempts` for every key)
+  KILLED by:
+  - FAILED tests/test_feedback.py::test_summarize_counts_over_synthetic_corpus
+    (outcomes == {"exhausted": 4, "pass-to-architect": 4, ...} != pinned per-outcome counts)
+
+MUTANT (b) malformed lines not counted (both malformed += 1 branches removed)
+  KILLED by:
+  - FAILED tests/test_feedback.py::test_load_counts_malformed_lines - assert 0 == 3
+  - FAILED tests/test_feedback.py::test_cli_lessons_json - assert 0 == 1
+
+MUTANT (c) reference-only footer removed (footer line replaced)
+  KILLED by:
+  - FAILED tests/test_feedback.py::test_render_markdown_deterministic_with_exact_footer
+  - FAILED tests/test_feedback.py::test_render_markdown_footer_without_any_refine
+  - FAILED tests/test_feedback.py::test_cli_lessons_md - AssertionError
+  - FAILED tests/test_feedback.py::test_cli_lessons_dispatches_before_load_request
+
+ALL KILLED: True
+Lab feedback.py restored byte-identical after each mutant (asserted).

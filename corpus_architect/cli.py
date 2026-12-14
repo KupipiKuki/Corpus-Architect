@@ -4,6 +4,7 @@
                          [--llm-config llm.yaml] [--attempt N]
                          [--judge-config judge.yaml] [--judge-seed N]
     corpus-architect validate --request REQ.json
+    corpus-architect lessons --request-dir DIR [--format md|json]
 
 Exit codes: 0 success; 1 a bounded operator error (invalid request,
 unresolved llm/judge config, non-distinct judge endpoint, missing
@@ -14,6 +15,11 @@ outcome: the routing is data in the record, not the process status
 imported; `validate` never invokes it (P1). The judge (CA-V2-JUDGE) is
 ADVISORY and optional: without --judge-config / CA_JUDGE_* the run skips
 it with no egress (D3) and records the J1 suitability shape.
+
+CA-V2-FEEDBACK: `lessons` is the read-only, reference-first digest of a
+request's lessons_learned.jsonl — handled BEFORE load_request (no
+harvester, no LLM, no request validation), printed to stdout, writing
+nothing. Reference only: it never changes category selection.
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ import argparse
 import sys
 from typing import Sequence
 
-from . import __version__, judge
+from . import __version__, feedback, judge
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
 from .loop import run_attempt
@@ -65,12 +71,39 @@ def build_parser() -> argparse.ArgumentParser:
         "validate", help="validate + full-match-check a harvest request (no harvester invocation)"
     )
     validate_parser.add_argument("--request", required=True, help="path to the harvest_request JSON")
+
+    lessons_parser = subparsers.add_parser(
+        "lessons",
+        help="print a read-only reference summary of a request's lessons_learned.jsonl (CA-V2-FEEDBACK)",
+    )
+    lessons_parser.add_argument(
+        "--request-dir", required=True, help="request directory holding lessons_learned.jsonl"
+    )
+    lessons_parser.add_argument(
+        "--format",
+        choices=("md", "json"),
+        default="md",
+        help="output format (default: md)",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "lessons":
+            # CA-V2-FEEDBACK: the read-only reference digest — handled BEFORE
+            # load_request: no harvester, no LLM, no request validation, no
+            # writes. Reference only; it never changes category selection.
+            entries, malformed = feedback.load_lessons(args.request_dir)
+            summary = feedback.summarize_lessons(entries, malformed)
+            rendered = (
+                feedback.render_json(summary)
+                if args.format == "json"
+                else feedback.render_markdown(summary)
+            )
+            print(rendered, end="")
+            return 0
         request = load_request(args.request)
         if args.command == "validate":
             print(f"request OK: {request['request_id']}")
