@@ -14,10 +14,10 @@ CA_JUDGE_MODEL / CA_JUDGE_BASE_URL / CA_JUDGE_API_KEY). Unconfigured =>
 resolve_judge returns None, review_attempt records the J1 shape
 (assessed:false, judge_model:null, score:null, EXACTLY one aspect named
 judge_error) and NO socket is ever opened. A configured judge that fails
-(call error, unparseable payload) yields the same J1 shape and the record
-still persists. Asymmetric verification (design §2): the judge must not
-be the same (base_url, model) pair that harvested the data —
-assert_distinct_endpoint enforces it at the CLI.
+(call error, unparseable payload, corrupt split files) yields the same
+J1 shape and the record still persists. Asymmetric verification
+(design §2): the judge must not be the same (base_url, model) pair that
+harvested the data — assert_distinct_endpoint enforces it at the CLI.
 
 Stdlib only: urllib/json/hashlib/math (+ the existing PyYAML dependency
 for the config file, mirroring configgen.resolve_llm).
@@ -405,6 +405,9 @@ def review_attempt(
     degrades to the J1 shape instead of raising:
 
     - judge is None (D3 unconfigured): no endpoint called, nothing sent;
+    - configured but the finalized splits are unreadable/corrupt: the
+      read/sample fault is recorded in the same J1 shape — the judge
+      never aborts the attempt;
     - configured but zero sampleable rows: the caller is never invoked;
     - configured + rows but the caller raises or parse_judgement rejects
       the payload: one judge_error aspect names the bounded failure;
@@ -413,8 +416,11 @@ def review_attempt(
     """
     if judge is None:
         return _unassessed("judge not configured (D3): no endpoint called; nothing sent")
-    train_rows, eval_rows = load_split_rows(output_dir, request["category"])
-    chosen = sample_records(train_rows, eval_rows, k_train=SAMPLE_K_TRAIN, k_eval=SAMPLE_K_EVAL, seed=seed)
+    try:
+        train_rows, eval_rows = load_split_rows(output_dir, request["category"])
+        chosen = sample_records(train_rows, eval_rows, k_train=SAMPLE_K_TRAIN, k_eval=SAMPLE_K_EVAL, seed=seed)
+    except Exception as exc:  # noqa: BLE001 - advisory: a read/sample fault is recorded, never fatal
+        return _unassessed(_bound(f"judge failure: {type(exc).__name__}: {exc}"))
     if not chosen:
         return _unassessed(
             "no sampleable rows: the attempt's finalized train/eval splits are empty "

@@ -1296,6 +1296,38 @@ def test_configured_judge_failure_persists_j1_and_keeps_verdict(
     RECORD_VALIDATOR.validate(record)
 
 
+def test_corrupt_split_judge_degrades_to_j1_attempt_persists_verdict_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CA-V2-JUDGE iter2 (K2): a successful harvest whose finalized train
+    # split is corrupt must NOT be aborted by the judge — the read/sample
+    # fault degrades to the J1 shape, the record persists schema-valid,
+    # and the verdict is identical to the same run without a judge.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    attempt_dir = harness.root / "attempts" / REQUEST_ID / "attempt-1"
+    category_dir = attempt_dir / OUTPUT_DIRNAME / CATEGORY
+    category_dir.mkdir(parents=True, exist_ok=True)
+    (category_dir / "train.jsonl").write_text('{"broken": \n', encoding="utf-8")
+    result = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=_forbidden_caller(),
+    )
+    record = result.record
+    review = record["suitability_review"]
+    assert review["assessed"] is False
+    assert review["judge_model"] is None and review["score"] is None
+    assert review["sampled"] == []
+    assert [aspect["name"] for aspect in review["aspects"]] == ["judge_error"]
+    assert "train.jsonl" in review["aspects"][0]["evidence"]
+    assert record["outcome"] == "pass-to-architect"  # the harvest itself succeeded
+    twin_harness = _Harness(tmp_path / "twin", monkeypatch, _success_spec())
+    twin = _run(twin_harness, _criteria_request()).record
+    assert _verdict_triple(record) == _verdict_triple(twin)
+    persisted = json.loads((attempt_dir / "attempt_record.json").read_text(encoding="utf-8"))
+    assert persisted["suitability_review"] == review
+    RECORD_VALIDATOR.validate(persisted)
+
+
 def test_poisoned_nan_caller_yields_j1_and_valid_persistence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

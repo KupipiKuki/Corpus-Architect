@@ -527,6 +527,30 @@ def test_review_attempt_caller_raises_j1(tmp_path: Path) -> None:
     assert "exploded" in review["aspects"][0]["evidence"]
 
 
+def test_review_attempt_corrupt_train_split_degrades_to_j1_caller_never_invoked(
+    tmp_path: Path,
+) -> None:
+    # CA-V2-JUDGE iter2 (K1): a corrupt finalized split is a judge-side
+    # fault, never an attempt abort — the read/sample step degrades to the
+    # J1 shape BEFORE the caller is ever selected (no egress on bad data).
+    category_dir = tmp_path / "python-exercises"
+    category_dir.mkdir(parents=True)
+    (category_dir / "train.jsonl").write_text(
+        json.dumps(_row("org/a", "s1")) + "\nNOT JSON\n", encoding="utf-8"
+    )
+    (category_dir / "eval.jsonl").write_text(
+        json.dumps(_row("org/b", "s2")) + "\n", encoding="utf-8"
+    )
+    judge_cfg = {"model": "jm", "base_url": "http://judge:7/v1", "api_key": ""}
+    caller, calls = _recording_caller(_VALID_PAYLOAD)
+    review = judge.review_attempt(_request(), tmp_path, judge_cfg, caller=caller)
+    _assert_j1_shape(review, evidence_marker="judge failure")
+    evidence = review["aspects"][0]["evidence"]
+    assert "CorpusArchitectError" in evidence  # the exception type is named
+    assert "train.jsonl" in evidence and "line 2" in evidence  # and its message
+    assert calls == []  # the judge endpoint was never contacted
+
+
 @pytest.mark.parametrize("payload", ["not json", "[]", '{"score": 5, "aspects": []}', '{"aspects": []}'])
 def test_review_attempt_caller_bad_payload_j1(tmp_path: Path, payload: str) -> None:
     _write_splits(tmp_path, [_row("org/a", "s1")], [_row("org/b", "s2")])
