@@ -26,3 +26,11 @@ class WorkspaceError(CorpusArchitectError):
 
 class RecordError(CorpusArchitectError):
     """The attempt record failed schema validation before persistence (P9)."""
+
+
+class JudgeConfigError(CorpusArchitectError):
+    """The advisory judge endpoint could not be resolved or is not distinct (D3, design §2)."""
+
+
+class JudgeResponseError(CorpusArchitectError):
+    """The advisory judge endpoint returned an unusable response (J4/J5)."""

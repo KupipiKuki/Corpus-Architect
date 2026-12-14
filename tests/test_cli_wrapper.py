@@ -26,7 +26,7 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
-from corpus_architect import cli, evaluate, loop, runner
+from corpus_architect import cli, evaluate, judge, loop, runner
 from corpus_architect.configgen import (
     CONFIG_CATEGORY_KEYS,
     CONFIG_HARVESTER_KEYS,
@@ -1100,3 +1100,336 @@ def test_wrapper_never_imports_the_harvester() -> None:
 def test_run_attempt_harvester_missing(tmp_path: Path) -> None:
     with pytest.raises(CorpusArchitectError, match="not found"):
         loop.run_attempt(_criteria_request(), tmp_path / "missing.py", _llm())
+
+
+# ------------------------------------------------- CA-V2-JUDGE: advisory layer
+#
+# The judge is ADVISORY ONLY: it may annotate the record with
+# suitability_review but must never change accepted/confidence/outcome/
+# reason/criteria_results/approved_datasets. All callers are injected
+# fakes — no test ever opens a socket (D3 egress fence, offline suite).
+
+
+def _split_row(dataset_id: str, sha: str, n: int = 0) -> dict:
+    return {
+        "domain": CATEGORY,
+        "header": f"header {n}",
+        "full_code": f"print({n})",
+        "unit_tests": [],
+        "source_dataset": dataset_id,
+        "sha": sha,
+        "harvested_at": "2026-12-14T00:00:00Z",
+    }
+
+
+def _write_splits(attempt_dir: Path, n_train: int = 5, n_eval: int = 3) -> None:
+    """Pre-stage the attempt's finalized split rows (the fake harvester
+    writes the manifest/staging; the splits land where the judge reads
+    them, under <output_dir>/<category>/)."""
+    category_dir = attempt_dir / OUTPUT_DIRNAME / CATEGORY
+    category_dir.mkdir(parents=True, exist_ok=True)
+    for split, count in (("train", n_train), ("eval", n_eval)):
+        rows = [
+            _split_row(f"org/{split}-src", f"rev-{index}", index) for index in range(count)
+        ]
+        lines = [json.dumps(row) for row in rows]
+        (category_dir / f"{split}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _judge_config() -> dict:
+    return {"model": "judge-m", "base_url": "http://127.0.0.1:7/v1", "api_key": ""}
+
+
+def _judge_payload(score: float) -> str:
+    return json.dumps({
+        "score": score,
+        "aspects": [
+            {
+                "name": "relevance",
+                "assessment": "on-intent" if score >= 0.5 else "off-intent",
+                "evidence": "sampled rows reviewed against the intent",
+            }
+        ],
+    })
+
+
+def _judge_caller(payload: str):
+    calls: list[dict] = []
+
+    def caller(cfg, messages):
+        calls.append({"config": dict(cfg), "messages": messages})
+        return payload
+
+    return caller, calls
+
+
+def _forbidden_caller():
+    def caller(cfg, messages):
+        raise AssertionError("judge caller invoked")
+
+    return caller
+
+
+def _verdict_triple(record: dict) -> dict:
+    """The advisory-invariant fields: byte-identical with or without a judge."""
+    verdict = record["verdict"]
+    return {
+        "accepted": verdict["accepted"],
+        "reason": verdict["reason"],
+        "confidence": verdict["confidence"],
+        "criteria_results": verdict["criteria_results"],
+        "approved_datasets": verdict["approved_datasets"],
+        "outcome": record["outcome"],
+    }
+
+
+def test_advisory_invariance_judge_score_zero_keeps_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # J7/J10(a): a judge that scores 0.0 on a PASSING attempt changes
+    # nothing — accepted stays true, the route stays pass-to-architect.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    _write_splits(harness.root / "attempts" / REQUEST_ID / "attempt-1")
+    caller, calls = _judge_caller(_judge_payload(0.0))
+    judged = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=caller,
+    ).record
+    twin_harness = _Harness(tmp_path / "twin", monkeypatch, _success_spec())
+    twin = _run(twin_harness, _criteria_request()).record
+    assert _verdict_triple(judged) == _verdict_triple(twin)
+    assert judged["outcome"] == "pass-to-architect"
+    assert judged["verdict"]["accepted"] is True
+    assert judged["verdict"]["confidence"] == evaluate.CONFIDENCE_GATE
+    # the review rides the record after verdict, before outcome (J7)
+    keys = list(judged)
+    assert keys.index("verdict") < keys.index("suitability_review") < keys.index("outcome")
+    review = judged["suitability_review"]
+    assert review["assessed"] is True
+    assert review["judge_model"] == "judge-m"
+    assert review["score"] == 0.0  # a terrible advisory score changed nothing
+    assert review["sampled"] == ["org/eval-src", "org/train-src"]  # J3 spelling
+    assert review["reviewed_at"].endswith("Z")
+    assert len(calls) == 1
+    RECORD_VALIDATOR.validate(judged)
+
+
+def test_advisory_invariance_judge_score_one_keeps_below_gate_routing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a judge that scores 1.0 on a BELOW-GATE attempt changes nothing either.
+    harness = _Harness(
+        tmp_path,
+        monkeypatch,
+        _success_spec(manifest=_manifest(summary=_summary(train_rows=50, eval_rows=10, duplicates_skipped=400))),
+    )
+    _write_splits(harness.root / "attempts" / REQUEST_ID / "attempt-1")
+    caller, _ = _judge_caller(_judge_payload(1.0))
+    judged = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=caller,
+    ).record
+    twin_harness = _Harness(
+        tmp_path / "twin",
+        monkeypatch,
+        _success_spec(manifest=_manifest(summary=_summary(train_rows=50, eval_rows=10, duplicates_skipped=400))),
+    )
+    twin = _run(twin_harness, _criteria_request()).record
+    assert _verdict_triple(judged) == _verdict_triple(twin)
+    assert judged["outcome"] == "request-more"
+    assert judged["verdict"]["accepted"] is False
+    assert judged["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
+    assert judged["suitability_review"]["score"] == 1.0
+    RECORD_VALIDATOR.validate(judged)
+
+
+def test_unconfigured_judge_run_records_d3_j1_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # D3/J1: no judge config => no call at all (the sentinel caller would
+    # explode), the record still carries a coherent suitability_review.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    result = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=None, judge_caller=_forbidden_caller(),
+    )
+    record = result.record
+    review = record["suitability_review"]
+    assert review["assessed"] is False
+    assert review["judge_model"] is None
+    assert review["score"] is None
+    assert review["sampled"] == []
+    assert review["aspects"] == [{
+        "name": "judge_error",
+        "assessment": "not assessed",
+        "evidence": "judge not configured (D3): no endpoint called; nothing sent",
+    }]
+    persisted = json.loads((result.attempt_dir / "attempt_record.json").read_text(encoding="utf-8"))
+    assert persisted["suitability_review"] == review
+    RECORD_VALIDATOR.validate(persisted)
+
+
+def test_configured_judge_failure_persists_j1_and_keeps_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # J1: a configured judge whose call fails yields the J1 shape; the
+    # record still persists, validates, and the verdict is untouched.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    _write_splits(harness.root / "attempts" / REQUEST_ID / "attempt-1")
+
+    def broken_caller(cfg, messages):
+        raise RuntimeError("endpoint down")
+
+    result = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=broken_caller,
+    )
+    record = result.record
+    review = record["suitability_review"]
+    assert review["assessed"] is False
+    assert review["judge_model"] is None and review["score"] is None
+    assert len(review["aspects"]) == 1
+    assert review["aspects"][0]["name"] == "judge_error"
+    assert "endpoint down" in review["aspects"][0]["evidence"]
+    assert record["outcome"] == "pass-to-architect"  # advisory: routing untouched
+    assert record["verdict"]["accepted"] is True
+    RECORD_VALIDATOR.validate(record)
+
+
+def test_poisoned_nan_caller_yields_j1_and_valid_persistence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # J4/J9: a caller returning the bare NaN literal — which json.loads
+    # ACCEPTS — is caught by parse_judgement, degraded to the J1 shape,
+    # and the persisted file stays strict-JSON valid (no NaN anywhere).
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    _write_splits(harness.root / "attempts" / REQUEST_ID / "attempt-1")
+    poison = '{"score": NaN, "aspects": [{"name": "a", "assessment": "b", "evidence": "c"}]}'
+    result = loop.run_attempt(
+        _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=lambda cfg, messages: poison,
+    )
+    review = result.record["suitability_review"]
+    assert review["assessed"] is False
+    assert review["judge_model"] is None and review["score"] is None
+    assert len(review["aspects"]) == 1 and review["aspects"][0]["name"] == "judge_error"
+    assert "finite" in review["aspects"][0]["evidence"]
+    assert result.record["verdict"]["accepted"] is True  # advisory invariant holds
+    raw = (result.attempt_dir / "attempt_record.json").read_text(encoding="utf-8")
+    assert '"score": NaN' not in raw  # the only "NaN" is inside the evidence prose
+
+    def _no_constants(value):
+        raise AssertionError(f"non-finite JSON constant persisted: {value}")
+
+    loaded = json.loads(raw, parse_constant=_no_constants)
+    RECORD_VALIDATOR.validate(loaded)
+
+
+def test_writer_refuses_nan_record_last_line_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # J7/J10(d): allow_nan=False is the LAST-LINE finiteness guard. The
+    # J4 parse guard is simulated as regressed (a pass-through parse), so
+    # a NaN score reaches the writer: the write must REFUSE (bounded
+    # RecordError, no file) rather than persist invalid JSON. Flipping
+    # allow_nan to True lets the NaN through and turns this test red.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    attempt_dir = harness.root / "attempts" / REQUEST_ID / "attempt-1"
+    _write_splits(attempt_dir)
+    poison = '{"score": NaN, "aspects": [{"name": "a", "assessment": "b", "evidence": "c"}]}'
+
+    def passthrough(text):
+        data = json.loads(text)  # accepts the bare NaN literal
+        return {
+            "score": float(data["score"]),
+            "aspects": [{"name": "a", "assessment": "b", "evidence": "c"}],
+        }
+
+    monkeypatch.setattr(judge, "parse_judgement", passthrough)
+    with pytest.raises(CorpusArchitectError, match="non-finite"):
+        loop.run_attempt(
+            _criteria_request(), harness.stub, _llm(), backoff_s=0.0,
+            judge=_judge_config(), judge_caller=lambda cfg, messages: poison,
+        )
+    assert not (attempt_dir / "attempt_record.json").exists()
+
+
+def test_protocol_names_advisory_judge_and_d3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # J7: the emitted protocol is truthful about the judge layer — the
+    # "deterministic evaluation only" phrasing is gone; the criteria ids
+    # and the 0.75 gate stay.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    result = _run(harness, _criteria_request())
+    protocol = (result.attempt_dir / "qaqc_protocol.md").read_text(encoding="utf-8")
+    assert "deterministic evaluation only" not in protocol
+    assert "ADVISORY" in protocol
+    assert "D1" in protocol and "D3" in protocol
+    for criterion in VALID_REQUEST["criteria"]:
+        assert criterion["id"] in protocol
+    assert "0.75" in protocol
+
+
+def test_cli_judge_flags_thread_through_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    # J1: --judge-config resolves, --judge-seed parses, both thread into
+    # run_attempt; with neither flag the judge is None (D3 skip) and the
+    # seed is the documented default 0.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    for name in ("CA_JUDGE_MODEL", "CA_JUDGE_BASE_URL", "CA_JUDGE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    request_path = harness.root / "req.json"
+    request_path.write_text(json.dumps(_criteria_request()), encoding="utf-8")
+    judge_yaml = harness.root / "judge.yaml"
+    judge_yaml.write_text(
+        yaml.safe_dump({"model": "judge-m", "base_url": "http://judge:7/v1"}), encoding="utf-8"
+    )
+    captured: dict = {}
+
+    def fake_run_attempt(request, harvester, llm, attempt=None, **kwargs):
+        captured.clear()
+        captured.update(
+            request=request, harvester=harvester, llm=dict(llm), attempt=attempt, **kwargs
+        )
+        return loop.AttemptResult(
+            record={"verdict": {"accepted": True, "confidence": 0.75}, "outcome": "pass-to-architect"},
+            attempt_dir=harness.root / "attempts" / REQUEST_ID / "attempt-1",
+            request_dir=harness.root / "attempts" / REQUEST_ID,
+            rail=[],
+        )
+
+    monkeypatch.setattr(cli, "run_attempt", fake_run_attempt)
+    assert cli.main([
+        "run", "--request", str(request_path), "--harvester", str(harness.stub),
+        "--judge-config", str(judge_yaml), "--judge-seed", "7",
+    ]) == 0
+    assert captured["judge"] == {"model": "judge-m", "base_url": "http://judge:7/v1", "api_key": ""}
+    assert captured["judge_seed"] == 7
+    assert captured["llm"]["model"] == "env-model"  # the harvest endpoint resolved as before
+    assert cli.main([
+        "run", "--request", str(request_path), "--harvester", str(harness.stub),
+    ]) == 0
+    assert captured["judge"] is None  # unconfigured: D3 skip, no caller
+    assert captured["judge_seed"] == judge.DEFAULT_JUDGE_SEED == 0
+
+
+def test_cli_rejects_judge_identical_to_harvest_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    # J2 at the CLI: a judge resolved from CA_JUDGE_* env identical to
+    # the harvest CA_LLM_* pair exits 1 with one bounded error line, and
+    # run_attempt is never reached (no workspace, no invocation).
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    monkeypatch.setenv("CA_JUDGE_MODEL", "env-model")  # == CA_LLM_MODEL
+    monkeypatch.setenv("CA_JUDGE_BASE_URL", "http://127.0.0.1:9/v1")  # == CA_LLM_BASE_URL
+    monkeypatch.delenv("CA_JUDGE_API_KEY", raising=False)
+    request_path = harness.root / "req.json"
+    request_path.write_text(json.dumps(_criteria_request()), encoding="utf-8")
+    assert cli.main(["run", "--request", str(request_path), "--harvester", str(harness.stub)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "asymmetric verification" in err
+    assert "Traceback" not in err
+    assert harness.phases() == []
+    assert not (harness.root / "attempts").exists()

@@ -4,9 +4,11 @@ Sequence per invocation (D4: exactly one attempt; the caller re-invokes):
 validate + full-match the request (done by the caller), resolve the
 attempt workspace, persist request.json + qaqc_protocol.md, generate the
 configs, open the tombstone, harvest (with the D5 exit-2 retry), export-
-check, collect + measure + evaluate + route, persist and schema-validate
-attempt_record.json, append the lessons_learned.jsonl entry, then clear
-the tombstone on a TERMINAL outcome only (P10).
+check, collect + measure + evaluate, build the ADVISORY suitability
+review (CA-V2-JUDGE: a separate optional judge endpoint; unconfigured =>
+D3 skip with the J1 shape; never a verdict input), route, persist and
+schema-validate attempt_record.json, append the lessons_learned.jsonl
+entry, then clear the tombstone on a TERMINAL outcome only (P10).
 
 The full rail (every subprocess invocation with phase/argv/exit_code/
 started/elapsed_s) rides the workspace as invocations.json; the attempt
@@ -24,8 +26,9 @@ from pathlib import Path
 from typing import Any, Mapping, NamedTuple
 
 from . import evaluate, runner
+from . import judge as judge_module
 from .configgen import OUTPUT_DIRNAME, generate_configs
-from .errors import CorpusArchitectError, WorkspaceError
+from .errors import CorpusArchitectError, RecordError, WorkspaceError
 from .request import validate_attempt_record
 
 RECORD_FILENAME = "attempt_record.json"
@@ -82,23 +85,26 @@ def resolve_dirs(request: Mapping[str, Any], attempt: int | None) -> _Dirs:
 
 
 def write_protocol(request: Mapping[str, Any], attempt_dir: Path) -> Path:
-    """Persist qaqc_protocol.md: v1 declares the criteria AS the protocol.
+    """Persist qaqc_protocol.md: the declared criteria AS the protocol.
 
-    CA-V2-SCHEMA-HARDEN (audit finding 8): the "deterministic evaluation
-    only" wording in the emitted block below is v1 artifact text - part of
-    the persisted protocol file, not a comment - so it stays byte-identical.
-    Current truth: the v2 judge layer adds an ADVISORY suitability review
-    (attempt_record.suitability_review, docs/DESIGN_CLI_WRAPPER_V2.md 4) on
-    top of the deterministic evaluation; the declared criteria stay the
-    protocol and the 0.75 gate stays the owner rule.
+    CA-V2-JUDGE: the emitted block now names the ADVISORY suitability
+    judge truthfully (design option C) — the CA-V2-SCHEMA-HARDEN freeze
+    on the v1 "deterministic evaluation only" phrasing is lifted by this
+    task because that phrasing is now false. The declared criteria stay
+    the protocol and the 0.75 gate stays the owner rule.
     """
     lines = [
         f"# QAQC protocol — {request['request_id']} attempt ({Path(attempt_dir).name})",
         "",
-        "v1 CLI-wrapper protocol (docs/DESIGN_CLI_WRAPPER_V1.md §1): the declared",
-        "criteria ARE the protocol; deterministic evaluation only — the suitability",
-        "judgement beyond them is the primary architect's on a pass-to-architect",
-        "verdict. Gate: confidence >= 0.75 (owner rule, CONTRACT.md §9b/§9d).",
+        "CLI-wrapper protocol (docs/DESIGN_CLI_WRAPPER_V1.md §1,",
+        "DESIGN_CLI_WRAPPER_V2.md §2): the declared criteria ARE the protocol;",
+        "evaluation is deterministic, PLUS an ADVISORY semantic suitability judge",
+        "(design option C) that reviews a deterministic 5-row sample (3 train /",
+        "2 eval, owner decision D1) through a SEPARATE judge endpoint — nothing is",
+        "sent without an explicit judge config (owner decision D3), and the review",
+        "never changes the verdict: the suitability judgement beyond the criteria",
+        "is the primary architect's on a pass-to-architect verdict. Gate:",
+        "confidence >= 0.75 (owner rule, CONTRACT.md §9b/§9d).",
         "",
         "## Declared criteria",
         "",
@@ -153,6 +159,9 @@ def run_attempt(
     *,
     backoff_s: float = runner.HARVEST_BACKOFF_BASE_S,
     max_attempts: int = runner.HARVEST_MAX_ATTEMPTS,
+    judge: Mapping[str, str] | None = None,
+    judge_caller=None,
+    judge_seed: int = judge_module.DEFAULT_JUDGE_SEED,
 ) -> AttemptResult:
     """Execute one attempt of the deterministic loop and persist everything.
 
@@ -161,6 +170,9 @@ def run_attempt(
     CA-V2-CARRIES (f): `max_attempts` (the D5 exit-2 retry budget) is
     threaded into the retry and into the exit-2 reason — no hardcoded lie
     when a caller overrides it.
+    CA-V2-JUDGE: `judge`/`judge_caller`/`judge_seed` thread the ADVISORY
+    suitability review (judge=None is the D3 skip; the review rides the
+    record as suitability_review and NEVER touches the verdict).
     """
     if max_attempts < 1:
         raise CorpusArchitectError(f"max_attempts must be >= 1, got {max_attempts}")
@@ -216,6 +228,14 @@ def run_attempt(
     confidence = evaluate.confidence_of(criteria_results)
     mechanical, mechanical_note = evaluate.mechanical_pass(export_report if package_ok else None)
     approved, excluded = evaluate.dataset_approvals(manifest, export_report, category)
+
+    # CA-V2-JUDGE: the ADVISORY review sits between the deterministic
+    # evaluation and the routing; it reads the finalized splits, never
+    # writes to the verdict, and always returns a schema-coherent dict
+    # (unconfigured => D3 J1 skip; failed judge => J1 shape).
+    suitability_review = judge_module.review_attempt(
+        request, output_dir, judge, seed=judge_seed, caller=judge_caller
+    )
 
     if harvest_exit == 0 and package_ok:
         if confidence >= evaluate.CONFIDENCE_GATE:
@@ -277,12 +297,21 @@ def run_attempt(
             "criteria_results": criteria_results,
             "approved_datasets": approved,
         },
+        "suitability_review": suitability_review,
         "outcome": outcome,
     }
     validate_attempt_record(record)
-    (dirs.attempt_dir / RECORD_FILENAME).write_text(
-        json.dumps(record, indent=2) + "\n", encoding="utf-8"
-    )
+    # CA-V2-JUDGE: allow_nan=False is the last-line finiteness guard — the
+    # judge score is parse-guarded (judge.parse_judgement rejects NaN/inf),
+    # and the writer refuses to persist any non-finite value that reaches
+    # it anyway (bounded RecordError, never a traceback).
+    try:
+        serialized = json.dumps(record, indent=2, allow_nan=False)
+    except ValueError as exc:
+        raise RecordError(
+            "attempt record contains a non-finite value; refusing to serialize (allow_nan=False)"
+        ) from exc
+    (dirs.attempt_dir / RECORD_FILENAME).write_text(serialized + "\n", encoding="utf-8")
     _append_lessons(dirs, record, request, excluded)
 
     if outcome in TERMINAL_OUTCOMES:

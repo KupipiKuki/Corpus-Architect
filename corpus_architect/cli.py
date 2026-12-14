@@ -2,14 +2,18 @@
 
     corpus-architect run --request REQ.json --harvester PATH/to/gemma_dataset_harvester.py
                          [--llm-config llm.yaml] [--attempt N]
+                         [--judge-config judge.yaml] [--judge-seed N]
     corpus-architect validate --request REQ.json
 
 Exit codes: 0 success; 1 a bounded operator error (invalid request,
-unresolved llm config, missing harvester script, record fault). The run
-command exits 0 whenever an attempt completes and its record persists —
-including the blocked outcome: the routing is data in the record, not the
-process status (design §1: v1 records; the owner judges). The harvester is
-never imported; `validate` never invokes it (P1).
+unresolved llm/judge config, non-distinct judge endpoint, missing
+harvester script, record fault). The run command exits 0 whenever an
+attempt completes and its record persists — including the blocked
+outcome: the routing is data in the record, not the process status
+(design §1: v1 records; the owner judges). The harvester is never
+imported; `validate` never invokes it (P1). The judge (CA-V2-JUDGE) is
+ADVISORY and optional: without --judge-config / CA_JUDGE_* the run skips
+it with no egress (D3) and records the J1 suitability shape.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import argparse
 import sys
 from typing import Sequence
 
-from . import __version__
+from . import __version__, judge
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
 from .loop import run_attempt
@@ -43,6 +47,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="YAML {model, base_url, api_key}; env fallback CA_LLM_MODEL/CA_LLM_BASE_URL/CA_LLM_API_KEY",
     )
+    run_parser.add_argument(
+        "--judge-config",
+        default=None,
+        help="YAML {model, base_url, api_key} for the ADVISORY judge; env fallback "
+        "CA_JUDGE_MODEL/CA_JUDGE_BASE_URL/CA_JUDGE_API_KEY; unset skips the judge (D3)",
+    )
+    run_parser.add_argument(
+        "--judge-seed",
+        type=int,
+        default=judge.DEFAULT_JUDGE_SEED,
+        help="sampling seed for the judge's deterministic 3-train/2-eval sample (D1; default 0)",
+    )
     run_parser.add_argument("--attempt", type=int, default=None, help="attempt number (default: from the request workspace dir)")
 
     validate_parser = subparsers.add_parser(
@@ -60,7 +76,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"request OK: {request['request_id']}")
             return 0
         llm = resolve_llm(args.llm_config)
-        result = run_attempt(request, args.harvester, llm, attempt=args.attempt)
+        judge_config = judge.resolve_judge(args.judge_config)
+        judge.assert_distinct_endpoint(judge_config, llm)  # asymmetric verification (J2)
+        result = run_attempt(
+            request,
+            args.harvester,
+            llm,
+            attempt=args.attempt,
+            judge=judge_config,
+            judge_seed=args.judge_seed,
+        )
     except CorpusArchitectError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
