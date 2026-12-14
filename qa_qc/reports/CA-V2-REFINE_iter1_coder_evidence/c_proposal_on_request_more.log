@@ -1,0 +1,25 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+________ test_below_gate_too_few_rows_routes_request_more_no_proposal _________
+
+tmp_path = WindowsPath('C:/Users/jmc53/AppData/Local/Temp/pytest-of-jmc53/pytest-1862/test_below_gate_too_few_rows_r0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000016F713928B0>
+
+    def test_below_gate_too_few_rows_routes_request_more_no_proposal(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # R2/R3: no expressible tightening -> request-more, NO refine_proposal,
+        # lessons reason naming it; the tombstone stays open.
+        harness = _Harness(tmp_path, monkeypatch, _success_spec())
+        result = _run(harness, _too_few_rows_request())
+        record = result.record
+        assert record["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
+        assert record["outcome"] == "request-more"
+>       assert "refine_proposal" not in record  # protocol pin: proposal => refine
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert 'refine_proposal' not in {'request_id': 'REQ-2026-12-11-001', 'attempt': 1, 'handoff': {'request_id': 'REQ-2026-12-11-001', 'category': 'python...onfig': 'attempts/REQ-2026-12-11-001/attempt-1/categories.yaml', 'kaggle_config': None, 'discovery_config': None}, ...}
+
+C:\Git\Corpus Architect\qa_qc\reports\CA-V2-REFINE_iter1_coder_evidence\mutant_tree\tests\test_cli_wrapper.py:1567: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_cli_wrapper.py::test_below_gate_too_few_rows_routes_request_more_no_proposal
+1 failed in 1.72s

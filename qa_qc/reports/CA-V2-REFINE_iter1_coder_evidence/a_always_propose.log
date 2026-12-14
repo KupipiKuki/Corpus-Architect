@@ -1,0 +1,79 @@
+...FF..FFFF.....                                                         [100%]
+================================== FAILURES ===================================
+________________ test_dup_failure_at_seq_len_one_returns_none _________________
+
+    def test_dup_failure_at_seq_len_one_returns_none() -> None:
+        # The else case of rule 1: a dup failure with no halvable seq_len.
+        request = _request(seq_len=1, criteria=DUP_CRITERIA)
+        results = _results(("C-02", False, "manifest: dup_ratio 0.9 > 0.5"))
+>       assert propose_refinement(request, results) is None
+E       AssertionError: assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} is None
+E        +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line...le, for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 1, 'verifier': 'python_ast_exec'}, ...}, [{'criterion_id': 'C-02', 'satisfied': False, 'evidence': 'manifest: dup_ratio 0.9 > 0.5'}])
+
+tests\test_refine.py:103: AssertionError
+_________________ test_dup_criterion_satisfied_never_triggers _________________
+
+    def test_dup_criterion_satisfied_never_triggers() -> None:
+        request = _request(seq_len=300, criteria=DUP_CRITERIA)
+        results = _results(("C-02", True, "manifest: dup_ratio 0.2 <= 0.5"))
+>       assert propose_refinement(request, results) is None
+E       AssertionError: assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} is None
+E        +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line..., for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 300, 'verifier': 'python_ast_exec'}, ...}, [{'criterion_id': 'C-02', 'satisfied': True, 'evidence': 'manifest: dup_ratio 0.2 <= 0.5'}])
+
+tests\test_refine.py:109: AssertionError
+_________ test_pass_rate_failure_non_swappable_verifier_returns_none __________
+
+    def test_pass_rate_failure_non_swappable_verifier_returns_none() -> None:
+        # The else case of rule 2: a verifier with no deterministic swap.
+        for verifier in ("java_static", "sympy_symbolic", "factual_qa"):
+            request = _request(verifier=verifier, criteria=RATE_CRITERIA)
+            results = _results(("C-04", False, "test-execution verifier unavailable"))
+>           assert propose_refinement(request, results) is None, verifier
+E           AssertionError: java_static
+E           assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-04'], 'proposed_shape': {'seq_len': 8}} is None
+E            +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-04'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line...tyle, for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 300, 'verifier': 'java_static'}, ...}, [{'criterion_id': 'C-04', 'satisfied': False, 'evidence': 'test-execution verifier unavailable'}])
+
+tests\test_refine.py:145: AssertionError
+___________________ test_min_new_rows_failure_returns_none ____________________
+
+    def test_min_new_rows_failure_returns_none() -> None:
+        # Too few rows is a source question (R1-deferred) — request-more, NO proposal.
+        request = _request(criteria=ROWS_CRITERIA)
+        results = _results(("C-01", False, "manifest: new_rows 60 < 200"))
+>       assert propose_refinement(request, results) is None
+E       AssertionError: assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-01'], 'proposed_shape': {'seq_len': 8}} is None
+E        +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-01'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line..., for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 300, 'verifier': 'python_ast_exec'}, ...}, [{'criterion_id': 'C-01', 'satisfied': False, 'evidence': 'manifest: new_rows 60 < 200'}])
+
+tests\test_refine.py:154: AssertionError
+_________________ test_require_providers_failure_returns_none _________________
+
+    def test_require_providers_failure_returns_none() -> None:
+        # A missing provider needs a source change (R1-deferred) — NO proposal.
+        request = _request(criteria=PROVIDER_CRITERIA)
+        results = _results(("C-03", False, "manifest: providers ['huggingface']; required ['kaggle']"))
+>       assert propose_refinement(request, results) is None
+E       assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-03'], 'proposed_shape': {'seq_len': 8}} is None
+E        +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-03'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line..., for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 300, 'verifier': 'python_ast_exec'}, ...}, [{'criterion_id': 'C-03', 'satisfied': False, 'evidence': "manifest: providers ['huggingface']; required ['kaggle']"}])
+
+tests\test_refine.py:161: AssertionError
+_______________________ test_all_satisfied_returns_none _______________________
+
+    def test_all_satisfied_returns_none() -> None:
+        request = _request(criteria=DUP_CRITERIA + RATE_CRITERIA)
+        results = _results(
+            ("C-02", True, "manifest: dup_ratio 0.2 <= 0.5"),
+            ("C-04", True, "manifest executed_test_stats: 10/10 = 1.0 >= 0.9"),
+        )
+>       assert propose_refinement(request, results) is None
+E       AssertionError: assert {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} is None
+E        +  where {'rationale': 'mutant: always proposes', 'based_on_criteria': ['C-02'], 'proposed_shape': {'seq_len': 8}} = propose_refinement({'request_id': 'REQ-2026-12-11-001', 'category': 'python-exercises', 'intent': 'More Python code, functions 20-60 line..., for the code specialist cluster.', 'shape': {'modality': 'code', 'seq_len': 300, 'verifier': 'python_ast_exec'}, ...}, [{'criterion_id': 'C-02', 'satisfied': True, 'evidence': 'manifest: dup_ratio 0.2 <= 0.5'}, {'criterion_id': 'C-04', 'satisfied': True, 'evidence': 'manifest executed_test_stats: 10/10 = 1.0 >= 0.9'}])
+
+tests\test_refine.py:170: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_refine.py::test_dup_failure_at_seq_len_one_returns_none - A...
+FAILED tests/test_refine.py::test_dup_criterion_satisfied_never_triggers - As...
+FAILED tests/test_refine.py::test_pass_rate_failure_non_swappable_verifier_returns_none
+FAILED tests/test_refine.py::test_min_new_rows_failure_returns_none - Asserti...
+FAILED tests/test_refine.py::test_require_providers_failure_returns_none - as...
+FAILED tests/test_refine.py::test_all_satisfied_returns_none - AssertionError...
+6 failed, 10 passed in 0.49s

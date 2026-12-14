@@ -6,8 +6,11 @@ attempt workspace, persist request.json + qaqc_protocol.md, generate the
 configs, open the tombstone, harvest (with the D5 exit-2 retry), export-
 check, collect + measure + evaluate, build the ADVISORY suitability
 review (CA-V2-JUDGE: a separate optional judge endpoint; unconfigured =>
-D3 skip with the J1 shape; never a verdict input), route, persist and
-schema-validate attempt_record.json, append the lessons_learned.jsonl
+D3 skip with the J1 shape; never a verdict input), route (CA-V2-REFINE:
+below the gate the route is the deterministic tightening-only refine — a
+schema-legal refine_proposal when a rule applies, request-more
+otherwise, and terminal exhausted past the REFINE_MAX_ATTEMPTS cap),
+persist and schema-validate attempt_record.json, append the lessons_learned.jsonl
 entry, then clear the tombstone on a TERMINAL outcome only (P10).
 
 The full rail (every subprocess invocation with phase/argv/exit_code/
@@ -25,7 +28,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple
 
-from . import evaluate, runner
+from . import evaluate, refine, runner
 from . import judge as judge_module
 from .configgen import OUTPUT_DIRNAME, generate_configs
 from .errors import CorpusArchitectError, RecordError, WorkspaceError
@@ -124,7 +127,16 @@ def write_protocol(request: Mapping[str, Any], attempt_dir: Path) -> Path:
         "  EXEC-1 `python_io_exec` stats it is unsatisfied with verifier-unavailable",
         "  evidence.",
         "- (d) confidence >= 0.75 routes to pass-to-architect unconditionally;",
-        "  below: request-more, or exhausted/blocked when terminal.",
+        "  below: refine or request-more (non-terminal), or exhausted/blocked",
+        "  when terminal.",
+        "- (e) below the gate the CA routes deterministically (CA-V2-REFINE):",
+        "  a tightening-only refine proposal — a failed max_dup_ratio halves",
+        "  shape.seq_len; a failed min_test_pass_rate swaps the python verifier",
+        "  — or request-more with NO proposal when no tightening is expressible",
+        "  (too few rows / missing provider are source questions, R1-deferred);",
+        "  at most 3 refine proposals per request (REFINE_MAX_ATTEMPTS), past",
+        "  the cap the outcome is terminal exhausted; the owner approves the",
+        "  refined request and the caller re-invokes (D4, never auto-loops).",
         "- accepted = confidence >= 0.75 AND mechanical-pass (no BLOCKED export",
         "  contributor, no view failures; REVIEW is owner-resolved, design D6).",
         "- approvals (D1): HARVESTED, records_saved > 0, export verdict ALLOWED;",
@@ -237,21 +249,62 @@ def run_attempt(
         request, output_dir, judge, seed=judge_seed, caller=judge_caller
     )
 
+    refine_proposal: dict[str, Any] | None = None
+    refine_skip_reason: str | None = None
     if harvest_exit == 0 and package_ok:
-        if confidence >= evaluate.CONFIDENCE_GATE:
-            outcome = "pass-to-architect"
-        elif evaluate.source_exhaustion(
-            evaluate.category_summary(manifest, category), measured["new_rows"]
-        ):
-            outcome = "exhausted"
-        else:
-            outcome = "request-more"
         accepted = confidence >= evaluate.CONFIDENCE_GATE and mechanical
         reason = (
             f"{sum(1 for r in criteria_results if r['satisfied'])}/{len(criteria_results)} "
             f"criteria satisfied (confidence {round(confidence, 4)}); "
             f"mechanical-pass {mechanical} ({mechanical_note})"
         )
+        if confidence >= evaluate.CONFIDENCE_GATE:
+            outcome = "pass-to-architect"
+        elif evaluate.source_exhaustion(
+            evaluate.category_summary(manifest, category), measured["new_rows"]
+        ):
+            outcome = "exhausted"
+            refine_skip_reason = (
+                "source exhausted: the declared sources returned no new rows; a source "
+                "change is R1-deferred, so no refine proposal"
+            )
+        elif dirs.attempt > refine.REFINE_MAX_ATTEMPTS:
+            # CA-V2-REFINE: the CA-side attempt cap — a below-gate verdict past
+            # the cap is terminal exhausted, reason naming the cap (never
+            # source exhaustion), with NO proposal.
+            outcome = "exhausted"
+            refine_skip_reason = (
+                f"attempt cap: attempt {dirs.attempt} exceeds REFINE_MAX_ATTEMPTS "
+                f"({refine.REFINE_MAX_ATTEMPTS}) refine proposals; no further proposal"
+            )
+            reason += (
+                f"; below the gate at attempt {dirs.attempt}: refine attempt cap "
+                f"REFINE_MAX_ATTEMPTS ({refine.REFINE_MAX_ATTEMPTS}) reached — "
+                "terminal exhausted (the attempt cap, not source exhaustion)"
+            )
+        else:
+            refine_proposal = refine.propose_refinement(request, criteria_results)
+            if refine_proposal is not None:
+                outcome = "refine"
+                tightening = ", ".join(
+                    f"{key} -> {value}"
+                    for key, value in refine_proposal["proposed_shape"].items()
+                )
+                reason += (
+                    f"; below the gate: deterministic tightening-only refine "
+                    f"({tightening}); the owner approves and the caller re-invokes (D4)"
+                )
+            else:
+                outcome = "request-more"
+                refine_skip_reason = (
+                    "no expressible tightening: no failed max_dup_ratio with "
+                    "shape.seq_len >= 2 and no swappable failed min_test_pass_rate "
+                    "criterion (tightening-only rule table)"
+                )
+                reason += (
+                    "; below the gate: no expressible tightening (tightening-only) "
+                    "— request-more"
+                )
     else:
         outcome = _harvest_failure_outcome()
         accepted = False
@@ -298,8 +351,14 @@ def run_attempt(
             "approved_datasets": approved,
         },
         "suitability_review": suitability_review,
-        "outcome": outcome,
     }
+    if outcome == "refine":
+        # CA-V2-REFINE: the proposal rides the record top-level, only on a
+        # refine outcome — the schema's protocol rule (a record carrying
+        # refine_proposal must have outcome "refine") is test/reader-side,
+        # so this condition is what keeps the persisted record legal.
+        record["refine_proposal"] = refine_proposal
+    record["outcome"] = outcome
     validate_attempt_record(record)
     # CA-V2-JUDGE: allow_nan=False is the last-line finiteness guard — the
     # judge score is parse-guarded (judge.parse_judgement rejects NaN/inf),
@@ -312,7 +371,18 @@ def run_attempt(
             "attempt record contains a non-finite value; refusing to serialize (allow_nan=False)"
         ) from exc
     (dirs.attempt_dir / RECORD_FILENAME).write_text(serialized + "\n", encoding="utf-8")
-    _append_lessons(dirs, record, request, excluded)
+    # CA-V2-REFINE (R3): the below-gate refine summary for lessons. The
+    # record is the authoritative carrier; this block is the summary —
+    # `reason` names why no proposal was made (cap / no expressible
+    # tightening / source exhausted) and is null when one was made.
+    refine_block: dict[str, Any] | None = None
+    if outcome in {"refine", "request-more", "exhausted"}:
+        refine_block = {
+            "proposed": refine_proposal is not None,
+            "rationale": refine_proposal["rationale"] if refine_proposal is not None else None,
+            "reason": refine_skip_reason,
+        }
+    _append_lessons(dirs, record, request, excluded, refine_block)
 
     if outcome in TERMINAL_OUTCOMES:
         rail.append(runner.clear_request(harvester, config_path, request_id))
@@ -327,6 +397,7 @@ def _append_lessons(
     record: Mapping[str, Any],
     request: Mapping[str, Any],
     excluded: list[dict[str, str]],
+    refine_block: Mapping[str, Any] | None = None,
 ) -> None:
     """P9: structured facts only (v1 has no feedback loop) at request level."""
     verdict = record["verdict"]
@@ -350,6 +421,8 @@ def _append_lessons(
         "approved_datasets": verdict["approved_datasets"],
         "excluded_datasets": excluded,
     }
+    if refine_block is not None:
+        entry["refine"] = dict(refine_block)
     lessons_path = dirs.request_dir / LESSONS_FILENAME
     with lessons_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")

@@ -26,7 +26,7 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
-from corpus_architect import cli, evaluate, judge, loop, runner
+from corpus_architect import cli, evaluate, judge, loop, refine, runner
 from corpus_architect.configgen import (
     CONFIG_CATEGORY_KEYS,
     CONFIG_HARVESTER_KEYS,
@@ -803,9 +803,16 @@ def test_near_gate_confidence_070_routes_below_the_gate(tmp_path: Path, monkeypa
 
 
 def test_below_gate_routes_request_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    harness = _Harness(tmp_path, monkeypatch, _success_spec(manifest=_manifest(summary=_summary(train_rows=50, eval_rows=10, duplicates_skipped=400))))
-    record = _run(harness, _criteria_request()).record
-    # C-01 (>=200) fails, C-04 fails by rule (c), C-02 (0.889 > 0.5) fails -> 1/4
+    # CA-V2-REFINE: below the gate the dup-failure shape now routes refine
+    # (rule 1: a failed max_dup_ratio with seq_len 300 >= 2), so this pin
+    # uses a too-few-rows shape — no expressible tightening — and stays
+    # request-more. The dup -> refine route has its own test below.
+    criteria = [
+        {"id": "C-01", "description": "The package adds at least 100000 new rows.",
+         "check": {"type": "min_new_rows", "value": 100000}},
+    ]
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    record = _run(harness, _request(criteria=criteria)).record
     assert record["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
     assert record["outcome"] == "request-more"
     assert record["verdict"]["accepted"] is False
@@ -973,7 +980,8 @@ def test_tombstone_cleared_on_terminal_left_open_on_request_more(
     ))
     _run(harness2, _criteria_request())
     phases2 = [entry["phase"] for entry in harness2.phases()]
-    assert phases2 == ["open-request", "harvest", "export-check"]  # no clear: request-more
+    assert phases2 == ["open-request", "harvest", "export-check"]
+    # no clear: below-gate (refine here via the C-04 swap rule) is non-terminal
 
 
 def test_lessons_learned_appends_per_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1236,7 +1244,10 @@ def test_advisory_invariance_judge_score_one_keeps_below_gate_routing(
     )
     twin = _run(twin_harness, _criteria_request()).record
     assert _verdict_triple(judged) == _verdict_triple(twin)
-    assert judged["outcome"] == "request-more"
+    # CA-V2-REFINE: this dup-failure shape now routes refine (rule 1) —
+    # the score-1.0 judge still changes nothing about that decision.
+    assert judged["outcome"] == "refine" == twin["outcome"]
+    assert judged["refine_proposal"] == twin["refine_proposal"]
     assert judged["verdict"]["accepted"] is False
     assert judged["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
     assert judged["suitability_review"]["score"] == 1.0
@@ -1465,3 +1476,208 @@ def test_cli_rejects_judge_identical_to_harvest_endpoint(
     assert "Traceback" not in err
     assert harness.phases() == []
     assert not (harness.root / "attempts").exists()
+
+
+# ------------------------------------------- CA-V2-REFINE: deterministic refine
+#
+# The below-gate route is the deterministic tightening-only rule table
+# (corpus_architect/refine.py): a failed max_dup_ratio halves shape.seq_len,
+# a failed min_test_pass_rate swaps the python verifier, anything else is
+# request-more with NO proposal; past REFINE_MAX_ATTEMPTS (3) refine
+# proposals the outcome is terminal exhausted naming the cap. The judge is
+# never consulted by the refine decision (advisory invariant, pinned here
+# again for refine/request-more/cap). All offline (fake harvester only).
+
+
+def _dup_fail_spec():
+    # Below the gate via a failed C-02 max_dup_ratio (dup 400/460 ~ 0.87 >
+    # 0.5) with rows on the package (not source-exhausted). The default
+    # request has shape.seq_len 300, so rule 1 fires: refine, seq_len -> 150.
+    return _success_spec(
+        manifest=_manifest(summary=_summary(train_rows=50, eval_rows=10, duplicates_skipped=400))
+    )
+
+
+def _too_few_rows_request():
+    # A single min_new_rows criterion the package cannot meet: below the
+    # gate with NO expressible tightening (too few rows is a source
+    # question, R1-deferred) -> request-more.
+    return _request(criteria=[
+        {"id": "C-01", "description": "The package adds at least 100000 new rows.",
+         "check": {"type": "min_new_rows", "value": 100000}},
+    ])
+
+
+def _refine_block(result):
+    lessons_path = result.request_dir / "lessons_learned.jsonl"
+    lines = lessons_path.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(lines[-1])
+    assert entry["attempt"] == result.record["attempt"]
+    return entry["refine"]
+
+
+def test_below_gate_dup_failure_routes_refine_with_persisted_proposal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # R2: below the gate, not source-exhausted, attempt 1: the dup failure
+    # yields outcome refine + a top-level schema-legal refine_proposal;
+    # refine is NON-terminal (tombstone left open).
+    harness = _Harness(tmp_path, monkeypatch, _dup_fail_spec())
+    result = _run(harness, _criteria_request())
+    record = result.record
+    assert record["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
+    assert record["outcome"] == "refine"
+    assert record["verdict"]["accepted"] is False
+    proposal = record["refine_proposal"]
+    assert set(proposal) == {"rationale", "based_on_criteria", "proposed_shape"}
+    assert proposal["based_on_criteria"] == ["C-02"]  # only the failed dup id
+    assert proposal["proposed_shape"] == {"seq_len": 150}  # 300 // 2
+    assert "300" in proposal["rationale"] and "150" in proposal["rationale"]
+    assert "proposed_search" not in proposal  # never: no query invention
+    # the proposal sits top-level after suitability_review, before outcome
+    keys = list(record)
+    assert keys.index("suitability_review") < keys.index("refine_proposal") < keys.index("outcome")
+    # the persisted record is byte-equal and schema-valid (the schema
+    # validation of a persisted refine proposal, battery requirement)
+    persisted = json.loads(
+        (result.attempt_dir / "attempt_record.json").read_text(encoding="utf-8")
+    )
+    assert persisted == record
+    RECORD_VALIDATOR.validate(persisted)
+    assert persisted["refine_proposal"] == proposal
+    # non-terminal: no clear-request, the tombstone stays open
+    assert [entry["phase"] for entry in harness.phases()] == [
+        "open-request", "harvest", "export-check",
+    ]
+    # R3: the lessons refine block, proposed with a null reason
+    block = _refine_block(result)
+    assert block == {"proposed": True, "rationale": proposal["rationale"], "reason": None}
+
+
+def test_below_gate_too_few_rows_routes_request_more_no_proposal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # R2/R3: no expressible tightening -> request-more, NO refine_proposal,
+    # lessons reason naming it; the tombstone stays open.
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    result = _run(harness, _too_few_rows_request())
+    record = result.record
+    assert record["verdict"]["confidence"] < evaluate.CONFIDENCE_GATE
+    assert record["outcome"] == "request-more"
+    assert "refine_proposal" not in record  # protocol pin: proposal => refine
+    assert "no expressible tightening" in record["verdict"]["reason"]
+    RECORD_VALIDATOR.validate(record)
+    assert [entry["phase"] for entry in harness.phases()] == [
+        "open-request", "harvest", "export-check",
+    ]
+    block = _refine_block(result)
+    assert block["proposed"] is False
+    assert block["rationale"] is None
+    assert block["reason"] is not None and "no expressible tightening" in block["reason"]
+    # the existing lessons keys all survive (R3: every existing key kept)
+    entry = json.loads(
+        (result.request_dir / "lessons_learned.jsonl").read_text(encoding="utf-8").splitlines()[-1]
+    )
+    assert {"request_id", "attempt", "recorded_at", "ask", "measured", "verdict",
+            "outcome", "approved_datasets", "excluded_datasets"} <= set(entry)
+
+
+def test_attempt_four_below_gate_routes_terminal_exhausted_at_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # R2: a below-gate verdict PAST the cap is terminal exhausted, the
+    # reason names the attempt cap (not source exhaustion), no proposal,
+    # tombstone cleared. At the cap (attempt 3) the proposal still flows.
+    harness = _Harness(tmp_path, monkeypatch, _dup_fail_spec())
+    result = _run(harness, _criteria_request(), attempt=4)
+    record = result.record
+    assert record["attempt"] == 4
+    assert record["outcome"] == "exhausted"
+    assert "REFINE_MAX_ATTEMPTS" in record["verdict"]["reason"]
+    assert "attempt cap" in record["verdict"]["reason"]
+    assert "refine_proposal" not in record
+    RECORD_VALIDATOR.validate(record)
+    # terminal: the tombstone is cleared
+    assert [entry["phase"] for entry in harness.phases()][-1] == "clear-request"
+    block = _refine_block(result)
+    assert block["proposed"] is False and block["rationale"] is None
+    assert "attempt cap" in block["reason"]
+    # the boundary: attempt 3 (== the cap) still refines, non-terminal
+    harness3 = _Harness(tmp_path / "at-cap", monkeypatch, _dup_fail_spec())
+    at_cap = _run(harness3, _criteria_request(), attempt=3)
+    assert at_cap.record["attempt"] == 3 == refine.REFINE_MAX_ATTEMPTS
+    assert at_cap.record["outcome"] == "refine"
+    assert at_cap.record["refine_proposal"]["proposed_shape"] == {"seq_len": 150}
+    assert [entry["phase"] for entry in harness3.phases()] == [
+        "open-request", "harvest", "export-check",
+    ]
+
+
+def test_judge_scores_never_change_the_refine_request_more_or_cap_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # R2/R4: the judge is ADVISORY — scores 0.0 and 1.0 leave the refine
+    # decision (and the proposal itself) identical to a no-judge twin, a
+    # 1.0 score does not rescue too-few-rows into refine, and it does not
+    # soften the cap. propose_refinement is a pure function of the request
+    # and the deterministic criteria results.
+    request = _criteria_request()
+    twin_harness = _Harness(tmp_path / "twin", monkeypatch, _dup_fail_spec())
+    twin = _run(twin_harness, request).record
+    assert twin["outcome"] == "refine"
+    for score in (0.0, 1.0):
+        harness = _Harness(tmp_path / f"j{score}", monkeypatch, _dup_fail_spec())
+        _write_splits(harness.root / "attempts" / REQUEST_ID / "attempt-1")
+        caller, calls = _judge_caller(_judge_payload(score))
+        judged = loop.run_attempt(
+            request, harness.stub, _llm(), backoff_s=0.0,
+            judge=_judge_config(), judge_caller=caller,
+        ).record
+        assert judged["outcome"] == "refine" == twin["outcome"]
+        assert judged["refine_proposal"] == twin["refine_proposal"]
+        assert judged["verdict"]["confidence"] == twin["verdict"]["confidence"]
+        assert judged["suitability_review"]["score"] == score
+        assert len(calls) == 1
+        RECORD_VALIDATOR.validate(judged)
+    # a 1.0 score on a no-tightening below-gate attempt: still request-more
+    rm_harness = _Harness(tmp_path / "rm", monkeypatch, _success_spec())
+    _write_splits(rm_harness.root / "attempts" / REQUEST_ID / "attempt-1")
+    caller, _ = _judge_caller(_judge_payload(1.0))
+    rm = loop.run_attempt(
+        _too_few_rows_request(), rm_harness.stub, _llm(), backoff_s=0.0,
+        judge=_judge_config(), judge_caller=caller,
+    ).record
+    assert rm["outcome"] == "request-more"
+    assert "refine_proposal" not in rm
+    assert rm["suitability_review"]["score"] == 1.0
+    # a 1.0 score past the cap: still terminal exhausted
+    cap_harness = _Harness(tmp_path / "cap", monkeypatch, _dup_fail_spec())
+    _write_splits(cap_harness.root / "attempts" / REQUEST_ID / "attempt-4")
+    caller, _ = _judge_caller(_judge_payload(1.0))
+    cap = loop.run_attempt(
+        request, cap_harness.stub, _llm(), attempt=4, backoff_s=0.0,
+        judge=_judge_config(), judge_caller=caller,
+    ).record
+    assert cap["outcome"] == "exhausted"
+    assert "refine_proposal" not in cap
+    assert "REFINE_MAX_ATTEMPTS" in cap["verdict"]["reason"]
+
+
+def test_protocol_names_deterministic_tightening_only_refine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # R5: the emitted protocol is truthful about the below-gate route:
+    # deterministic tightening-only refine with the attempt cap, or
+    # request-more; the owner approves before re-invocation (D4).
+    harness = _Harness(tmp_path, monkeypatch, _success_spec())
+    result = _run(harness, _criteria_request())
+    protocol = (result.attempt_dir / "qaqc_protocol.md").read_text(encoding="utf-8")
+    assert "tightening-only" in protocol
+    assert "REFINE_MAX_ATTEMPTS" in protocol
+    assert "request-more" in protocol
+    assert "D4" in protocol
+    # the pre-existing pins hold: criteria ids, the gate, the judge block
+    for criterion in VALID_REQUEST["criteria"]:
+        assert criterion["id"] in protocol
+    assert "0.75" in protocol
+    assert "ADVISORY" in protocol

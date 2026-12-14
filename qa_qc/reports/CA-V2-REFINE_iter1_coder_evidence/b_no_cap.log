@@ -1,0 +1,27 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+______ test_attempt_four_below_gate_routes_terminal_exhausted_at_the_cap ______
+
+tmp_path = WindowsPath('C:/Users/jmc53/AppData/Local/Temp/pytest-of-jmc53/pytest-1861/test_attempt_four_below_gate_r0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001F331A06C40>
+
+    def test_attempt_four_below_gate_routes_terminal_exhausted_at_the_cap(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # R2: a below-gate verdict PAST the cap is terminal exhausted, the
+        # reason names the attempt cap (not source exhaustion), no proposal,
+        # tombstone cleared. At the cap (attempt 3) the proposal still flows.
+        harness = _Harness(tmp_path, monkeypatch, _dup_fail_spec())
+        result = _run(harness, _criteria_request(), attempt=4)
+        record = result.record
+        assert record["attempt"] == 4
+>       assert record["outcome"] == "exhausted"
+E       AssertionError: assert 'refine' == 'exhausted'
+E         
+E         - exhausted
+E         + refine
+
+C:\Git\Corpus Architect\qa_qc\reports\CA-V2-REFINE_iter1_coder_evidence\mutant_tree\tests\test_cli_wrapper.py:1595: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_cli_wrapper.py::test_attempt_four_below_gate_routes_terminal_exhausted_at_the_cap
+1 failed in 2.54s
