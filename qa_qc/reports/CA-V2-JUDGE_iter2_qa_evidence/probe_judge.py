@@ -61,7 +61,10 @@ MUTANTS = [
      '"name": "judge_error"', '"name": "judge_failure"', "unconfigured_j1"),
     ("(c) inverted sampling rank", "corpus_architect/judge.py",
      "(_rank_digest(seed, split, index, row), index) for index, row in enumerate(pool)\n        )",
-     "(_rank_digest(seed, split, index, row), index) for index, row in enumerate(pool), reverse=True\n        )",
+     # A bare genexpr cannot be followed by a keyword arg (SyntaxError); it must
+     # be parenthesised, so the mutant stays a VALID program and the pinned test
+     # fails on an assertion mismatch, not on a syntax/collection error.
+     "((_rank_digest(seed, split, index, row), index) for index, row in enumerate(pool)), reverse=True\n        )",
      "pinned_indices"),
     ("(d) allow_nan=True", "corpus_architect/loop.py",
      "json.dumps(record, indent=2, allow_nan=False)", "json.dumps(record, indent=2, allow_nan=True)",
@@ -283,25 +286,40 @@ def main() -> int:
             shutil.copytree(REPO / name, dest / name)
         shutil.copy2(REPO / "pyproject.toml", dest / "pyproject.toml")
 
-    def run_target(cwd: Path, selector: str) -> int:
-        return run([sys.executable, "-m", "pytest", "tests", "-q", "-k", selector], cwd=cwd).returncode
+    def run_target(cwd: Path, selector: str) -> tuple[int, str]:
+        p = run([sys.executable, "-m", "pytest", "tests", "-q", "-k", selector], cwd=cwd)
+        return p.returncode, p.stdout + p.stderr
+
+    def compiles(path: Path) -> bool:
+        return run([sys.executable, "-m", "py_compile", str(path)], cwd=path.parent).returncode == 0
 
     with tempfile.TemporaryDirectory() as td:
         control = Path(td) / "control"
         copy_repo(control)
-        control_ok = all(run_target(control, selector) == 0 for *_, selector in MUTANTS)
-        check("pristine control passes all four kill tests", control_ok)
+        control_codes = [run_target(control, selector)[0] for *_, selector in MUTANTS]
+        check("pristine control passes all four kill tests", all(rc == 0 for rc in control_codes),
+              f"exit codes={control_codes}")
         for label, rel, old, new, selector in MUTANTS:
             dest = Path(td) / label.split()[0].strip("()")
             copy_repo(dest)
             target = dest / rel
             src = target.read_text(encoding="utf-8")
             if old not in src:
-                check(f"mutant {label}", False, "anchor not found")
+                check(f"mutant {label} killed", False, "anchor not found")
                 continue
             target.write_text(src.replace(old, new, 1), encoding="utf-8")
-            rc = run_target(dest, selector)
-            check(f"mutant {label} killed", rc != 0, "targeted test failed as intended")
+            # A mutation must stay a VALID program; a syntax/collection error is a
+            # probe defect, not a kill (QAQC iteration-2 finding).
+            if not compiles(target):
+                check(f"mutant {label} killed", False, "mutation produced a SyntaxError (probe defect)")
+                continue
+            rc, out = run_target(dest, selector)
+            # pytest exit 1 == the targeted tests ran and FAILED. Exit 2/3/4/5
+            # (collection error, internal error, usage error, no tests collected)
+            # is NOT a valid kill.
+            summary = next((ln.strip() for ln in out.splitlines() if "failed" in ln.lower()), "")
+            check(f"mutant {label} killed", rc == 1 and "failed" in out.lower(),
+                  f"rc={rc} {summary[:140]}")
 
     failed = [name for name, ok, _ in RESULTS if not ok]
     print(f"\nSUMMARY: {len(RESULTS) - len(failed)} passed, {len(failed)} failed")
