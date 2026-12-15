@@ -1,0 +1,9 @@
+# STUB judge endpoint for the CA v2 live wire-path validation (2026-12-15).
+# NOT a model: live/stub_judge_server.py answers with a fixed schema-valid
+# suitability judgement and logs each request. The pair is distinct from the
+# harvest pair (base_url 127.0.0.1:18777 + model stub-judge-1), so
+# judge.assert_distinct_endpoint passes. Start the stub before the run:
+#   python live/stub_judge_server.py --port 18777 --log <path-to-requests.jsonl>
+model: "stub-judge-1"
+base_url: "http://127.0.0.1:18777/v1"
+api_key: "stub-key"
