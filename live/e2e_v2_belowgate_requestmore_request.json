@@ -1,0 +1,78 @@
+{
+  "request_id": "REQ-2026-12-15-003",
+  "category": "python",
+  "intent": "Live validation of the CA v2 below-gate request-more path on the F6-accepted Codeforces family: only non-tightening failures (min_new_rows / require_providers) must route request-more with NO refine_proposal and the skip reason in the lessons block. Scratch run.",
+  "shape": {
+    "modality": "code",
+    "seq_len": 300,
+    "verifier": "python_io_exec"
+  },
+  "search": [
+    "Codeforces Python Submissions"
+  ],
+  "sources": {
+    "huggingface": true,
+    "kaggle_pins": null,
+    "discovery": null
+  },
+  "limits": {
+    "top_k": 2,
+    "max_samples_per_dataset": 100,
+    "timeout_seconds": 600,
+    "workers": 1
+  },
+  "license": {
+    "allowlist": [
+      "mit",
+      "apache-2.0",
+      "bsd-*",
+      "cc-by",
+      "cc-by-3.0",
+      "cc-by-4.0",
+      "cc-by-sa",
+      "cc-by-sa-*",
+      "cc0-*",
+      "public-domain",
+      "unlicense",
+      "other"
+    ],
+    "missing_policy": "allow"
+  },
+  "acceptance": {
+    "min_new_rows": 100000,
+    "require_providers": [
+      "kaggle"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "C-01",
+      "description": "the package adds at least 100000 new rows (expected to fail)",
+      "check": {
+        "type": "min_new_rows",
+        "value": 100000
+      }
+    },
+    {
+      "id": "C-02",
+      "description": "Kaggle is among the providers (expected to fail)",
+      "check": {
+        "type": "require_providers",
+        "providers": [
+          "kaggle"
+        ]
+      }
+    },
+    {
+      "id": "C-03",
+      "description": "the package adds at least 50 new rows",
+      "check": {
+        "type": "min_new_rows",
+        "value": 50
+      }
+    }
+  ],
+  "workspace": {
+    "request_dir": "attempts/REQ-2026-12-15-003/attempt-1"
+  }
+}
