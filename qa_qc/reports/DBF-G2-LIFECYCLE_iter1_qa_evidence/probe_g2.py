@@ -349,8 +349,13 @@ def main() -> int:
     check("fences: ONLY the three named docs changed", docs_changed == sorted(DOCS), str(docs_changed))
     p = git("diff", BASE, "--name-only")
     tracked_changed = sorted(ln for ln in p.stdout.splitlines() if ln.strip())
-    check("scope: tracked changed set == expected (plus untracked lifecycle/test/report)",
-          tracked_changed == sorted(CHANGED_TRACKED), str(tracked_changed))
+    core_changed = sorted(ln for ln in tracked_changed if not ln.startswith(("handoffs/", "qa_qc/")))
+    evidence_changed = [ln for ln in tracked_changed if ln.startswith(("handoffs/", "qa_qc/"))]
+    check("scope: code/docs/tests changed set == expected; only G2 evidence under handoffs/qa_qc",
+          core_changed == sorted(CHANGED_TRACKED + NEW_FILES)
+          and all(ln.startswith(("handoffs/DBF-G2-LIFECYCLE_", "qa_qc/reports/DBF-G2-LIFECYCLE_"))
+                  for ln in evidence_changed),
+          f"core={core_changed} evidence={evidence_changed}")
     check("scope: new files present (lifecycle.py, test_lifecycle.py)",
           all((REPO / rel).is_file() for rel in NEW_FILES))
     p = git("-C", r"C:\Git\Dataset Harvester", "status", "--porcelain")
@@ -389,7 +394,8 @@ def main() -> int:
     p = git("diff", BASE, "--name-only", "--", "tests")
     test_changed = sorted(ln for ln in p.stdout.splitlines() if ln.strip())
     check("test integrity: only tests/test_cli_wrapper.py modified (+ new test_lifecycle.py)",
-          test_changed == ["tests/test_cli_wrapper.py"] and not git("cat-file", "-e", f"{BASE}:tests/test_lifecycle.py").returncode == 0,
+          test_changed == ["tests/test_cli_wrapper.py", "tests/test_lifecycle.py"]
+          and git("cat-file", "-e", f"{BASE}:tests/test_lifecycle.py").returncode != 0,
           str(test_changed))
     # sqlite fence in lifecycle.py / loop.py
     life_src = (REPO / "corpus_architect/lifecycle.py").read_text(encoding="utf-8")
