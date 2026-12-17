@@ -1,8 +1,7 @@
-# Coder Handoff — `DBF-G2-LIFECYCLE` (iteration 1, DRAFT — awaiting owner sign-off)
+# Coder Handoff — `DBF-G2-LIFECYCLE` (iteration 1, SIGNED OFF — owner 2026-12-17)
 
-> **STATUS: DRAFT.** Do not dispatch until the owner signs the agreement rows in
-> `C:\Git\Dataset Harvester\CA_DATABASE_FINALIZATION_HANDOFF.md` and the G2
-> design choices in `docs/DESIGN_DATABASE_FINALIZATION.md` §2. **Sequenced after
+> **STATUS: SIGNED OFF** (owner direction 2026-12-17, "Lets move through G1 and
+> G2"). **Sequenced after
 > `DBF-G1-POLICY`** (G2's base is the G1 task commit; the design-time code
 > baseline is `ced76ba`, v0.7.0; G1 bumps to 0.8.0, G2 to 0.9.0).
 >

@@ -1,9 +1,9 @@
 # Database finalization — G1 (license policy application) + G2 (request lifecycle) — design record
 
-**Status:** DRAFT for owner sign-off (architect-owned, 2026-12-16). **Do not dispatch
-the coder handoffs until the owner signs the agreement rows in
-`C:\Git\Dataset Harvester\CA_DATABASE_FINALIZATION_HANDOFF.md` and the G1/G2
-decisions below.**
+**Status:** SIGNED OFF — owner direction 2026-12-17 ("Lets move through G1 and
+G2"). The agreement rows in `C:\Git\Dataset Harvester\CA_DATABASE_FINALIZATION_HANDOFF.md`
+and the G1/G2 design choices in §2 are approved; dispatched in sequence: G1
+(`DBF-G1-POLICY`) then G2 (`DBF-G2-LIFECYCLE`).
 
 **Baselines:** Corpus Architect `ced76ba` (v0.7.0), Dataset Harvester `e6daa72`
 (v0.10.0-exec1c; the agreement handoff committed at `0294cff`). The agreement

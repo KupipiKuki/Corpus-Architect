@@ -1,8 +1,8 @@
-# Coder Handoff — `DBF-G1-POLICY` (iteration 1, DRAFT — awaiting owner sign-off)
+# Coder Handoff — `DBF-G1-POLICY` (iteration 1, SIGNED OFF — owner 2026-12-17)
 
-> **STATUS: DRAFT.** Do not dispatch until the owner signs the agreement rows in
-> `C:\Git\Dataset Harvester\CA_DATABASE_FINALIZATION_HANDOFF.md` and the G1
-> design choices in `docs/DESIGN_DATABASE_FINALIZATION.md` §2.
+> **STATUS: SIGNED OFF** (owner direction 2026-12-17, "Lets move through G1 and
+> G2"). The agreement rows in `C:\Git\Dataset Harvester\CA_DATABASE_FINALIZATION_HANDOFF.md`
+> and the G1 design choices in `docs/DESIGN_DATABASE_FINALIZATION.md` §2 are approved.
 >
 > **Execution mode:** MODE_A_REPO_ACCESS
 > **Repo:** `C:\Git\Corpus Architect` (base `ced76ba`, v0.7.0; Harvester

@@ -1,4 +1,4 @@
-# Auditor Handoff — `DBF-G1-POLICY` (iteration 1, DRAFT — issued at dispatch)
+# Auditor Handoff — `DBF-G1-POLICY` (iteration 1, SIGNED OFF — owner 2026-12-17; issued at dispatch)
 
 > **Execution mode:** MODE_A_REPO_ACCESS (READ-ONLY)
 > **Issued:** at dispatch, after QAQC PASS (architect, session model)
