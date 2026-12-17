@@ -140,6 +140,41 @@ def clear_request(harvester: Path | str, config_path: str, request_id: str) -> d
     )
 
 
+def decide_license(
+    harvester: Path | str,
+    config_path: str,
+    category: str,
+    dataset_id: str,
+    decision: str,
+    revision: str,
+    reviewer: str,
+    note: str,
+) -> dict[str, Any]:
+    """G1 (DBF-G1-POLICY): the supported one-action license decision lever
+    (lock-guarded, idempotent in the Harvester). --decision-sha scopes the
+    decision to the exact staging sha-key = the dataset revision."""
+    return invoke(
+        harvester,
+        [
+            "--config",
+            str(config_path),
+            "--category",
+            category,
+            "--decide-license",
+            dataset_id,
+            "--decision",
+            decision,
+            "--decision-sha",
+            revision,
+            "--decided-by",
+            reviewer,
+            "--decision-note",
+            note,
+        ],
+        "decide-license",
+    )
+
+
 def harvest_with_retry(
     harvester: Path | str,
     config_path: str,

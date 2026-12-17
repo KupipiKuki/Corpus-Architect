@@ -38,3 +38,8 @@ class JudgeResponseError(CorpusArchitectError):
 
 class FeedbackError(CorpusArchitectError):
     """The read-only lessons summary could not be produced (CA-V2-FEEDBACK)."""
+
+
+class LicensePolicyError(CorpusArchitectError):
+    """The license-policy snapshot is invalid, or its application blocked
+    finalization (G1, design DATABASE_FINALIZATION §3)."""

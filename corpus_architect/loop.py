@@ -30,8 +30,9 @@ from typing import Any, Mapping, NamedTuple
 
 from . import evaluate, refine, runner
 from . import judge as judge_module
+from . import license_policy as license_policy_module
 from .configgen import OUTPUT_DIRNAME, generate_configs
-from .errors import CorpusArchitectError, RecordError, WorkspaceError
+from .errors import CorpusArchitectError, LicensePolicyError, RecordError, WorkspaceError
 from .request import validate_attempt_record
 
 RECORD_FILENAME = "attempt_record.json"
@@ -163,6 +164,68 @@ def _harvest_failure_outcome() -> str:
     return "blocked"
 
 
+def _write_rail(attempt_dir: Path, rail: list[dict[str, Any]]) -> None:
+    (attempt_dir / RAIL_FILENAME).write_text(
+        json.dumps(rail, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _apply_license_policy(
+    request: Mapping[str, Any],
+    dirs: _Dirs,
+    harvester: Path,
+    config_path: str,
+    rail: list[dict[str, Any]],
+    policy: license_policy_module.PolicySnapshot,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """DBF-G1-POLICY (design §3.2, with-snapshot flow): discovery
+    export-check (preserved at export_gate_report.discovery.json) ->
+    exact-key match/apply via runner.decide_license -> final export-check
+    -> verify -> receipt. Any conflict/apply_failed/verify_failed BLOCKS
+    finalization: the receipt (partial outcomes) + frozen snapshot +
+    rail are persisted, then a bounded LicensePolicyError is raised BEFORE
+    any record build/validation/persist (no record, no seal). Success
+    returns (final report, the additive lessons license_policy block)."""
+    category = request["category"]
+    output_dir = dirs.attempt_dir / OUTPUT_DIRNAME
+    license_policy_module.freeze_snapshot(policy, dirs.attempt_dir)
+    # 1. Discovery: the existing export-check call, report preserved.
+    rail.append(runner.export_check(harvester, config_path))
+    discovery_path = output_dir / EXPORT_REPORT_FILENAME
+    discovery_report = _load_json(discovery_path)
+    if discovery_path.is_file():
+        (output_dir / license_policy_module.DISCOVERY_REPORT_FILENAME).write_bytes(
+            discovery_path.read_bytes()
+        )
+    contributors = license_policy_module.contributors_of(discovery_report, category)
+    # 2. Exact-key match + application (one rail entry per decide-license).
+    results = license_policy_module.match_and_apply(
+        harvester, config_path, policy, contributors, rail
+    )
+    # 3. Final check: the report the existing evaluation reads below.
+    rail.append(runner.export_check(harvester, config_path))
+    final_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
+    license_policy_module.verify_final(final_report, category, results)
+    receipt = license_policy_module.build_receipt(
+        policy,
+        config_path=config_path,
+        state_db=license_policy_module.config_state_db(config_path),
+        contributors=contributors,
+        results=results,
+        discovery_report_path=output_dir / license_policy_module.DISCOVERY_REPORT_FILENAME,
+        final_report_path=output_dir / EXPORT_REPORT_FILENAME,
+    )
+    receipt_path = license_policy_module.write_receipt(dirs.attempt_dir, receipt)
+    if receipt["status"] == "blocked":
+        _write_rail(dirs.attempt_dir, rail)
+        counts = ", ".join(f"{key}={value}" for key, value in receipt["counts"].items() if value)
+        raise LicensePolicyError(
+            f"license policy blocked finalization for {request['request_id']} "
+            f"attempt {dirs.attempt} ({counts}); receipt: {receipt_path.as_posix()}"
+        )
+    return final_report, license_policy_module.lessons_block(receipt, dirs.attempt_dir)
+
+
 def run_attempt(
     request: Mapping[str, Any],
     harvester: Path | str,
@@ -174,6 +237,7 @@ def run_attempt(
     judge: Mapping[str, str] | None = None,
     judge_caller=None,
     judge_seed: int = judge_module.DEFAULT_JUDGE_SEED,
+    license_policy: license_policy_module.PolicySnapshot | None = None,
 ) -> AttemptResult:
     """Execute one attempt of the deterministic loop and persist everything.
 
@@ -185,6 +249,11 @@ def run_attempt(
     CA-V2-JUDGE: `judge`/`judge_caller`/`judge_seed` thread the ADVISORY
     suitability review (judge=None is the D3 skip; the review rides the
     record as suitability_review and NEVER touches the verdict).
+    DBF-G1-POLICY: `license_policy` (a validated PolicySnapshot; None is
+    the unchanged single-export-check flow) threads the pre-export
+    discovery -> --decide-license -> final-verify phase; a block
+    condition (conflict/apply_failed/verify_failed) raises a bounded
+    LicensePolicyError BEFORE any record is built (no record, no seal).
     """
     if max_attempts < 1:
         raise CorpusArchitectError(f"max_attempts must be >= 1, got {max_attempts}")
@@ -228,10 +297,19 @@ def run_attempt(
 
     manifest: dict[str, Any] | None = None
     export_report: dict[str, Any] | None = None
+    license_block: dict[str, Any] | None = None
     if harvest_exit == 0:
-        rail.append(runner.export_check(harvester, config_path))
-        manifest = _load_json(output_dir / MANIFEST_FILENAME)
-        export_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
+        if license_policy is None:
+            # DBF-G1-POLICY: no snapshot — byte-identical behavior, ONE
+            # export-check, no discovery copy, no receipt.
+            rail.append(runner.export_check(harvester, config_path))
+            manifest = _load_json(output_dir / MANIFEST_FILENAME)
+            export_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
+        else:
+            export_report, license_block = _apply_license_policy(
+                request, dirs, harvester, config_path, rail, license_policy
+            )
+            manifest = _load_json(output_dir / MANIFEST_FILENAME)
 
     package_ok = manifest is not None
     measured = evaluate.measure(manifest, category)
@@ -382,13 +460,11 @@ def run_attempt(
             "rationale": refine_proposal["rationale"] if refine_proposal is not None else None,
             "reason": refine_skip_reason,
         }
-    _append_lessons(dirs, record, request, excluded, refine_block)
+    _append_lessons(dirs, record, request, excluded, refine_block, license_block)
 
     if outcome in TERMINAL_OUTCOMES:
         rail.append(runner.clear_request(harvester, config_path, request_id))
-    (dirs.attempt_dir / RAIL_FILENAME).write_text(
-        json.dumps(rail, indent=2) + "\n", encoding="utf-8"
-    )
+    _write_rail(dirs.attempt_dir, rail)
     return AttemptResult(record=record, attempt_dir=dirs.attempt_dir, request_dir=dirs.request_dir, rail=rail)
 
 
@@ -398,6 +474,7 @@ def _append_lessons(
     request: Mapping[str, Any],
     excluded: list[dict[str, str]],
     refine_block: Mapping[str, Any] | None = None,
+    license_block: Mapping[str, Any] | None = None,
 ) -> None:
     """P9: structured facts only (v1 has no feedback loop) at request level."""
     verdict = record["verdict"]
@@ -423,6 +500,9 @@ def _append_lessons(
     }
     if refine_block is not None:
         entry["refine"] = dict(refine_block)
+    if license_block is not None:
+        # DBF-G1-POLICY: the additive success-path block (P5).
+        entry["license_policy"] = dict(license_block)
     lessons_path = dirs.request_dir / LESSONS_FILENAME
     with lessons_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")

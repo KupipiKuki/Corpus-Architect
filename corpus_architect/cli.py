@@ -31,6 +31,7 @@ from typing import Sequence
 from . import __version__, feedback, judge
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
+from .license_policy import load_policy_snapshot
 from .loop import run_attempt
 from .request import load_request
 
@@ -66,6 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="sampling seed for the judge's deterministic 3-train/2-eval sample (D1; default 0)",
     )
     run_parser.add_argument("--attempt", type=int, default=None, help="attempt number (default: from the request workspace dir)")
+    run_parser.add_argument(
+        "--license-policy",
+        default=None,
+        help="path to the owner-approved license-policy snapshot (YAML/JSON); validated "
+        "before any harvester invocation (G1; no default, no env fallback)",
+    )
 
     validate_parser = subparsers.add_parser(
         "validate", help="validate + full-match-check a harvest request (no harvester invocation)"
@@ -111,6 +118,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         llm = resolve_llm(args.llm_config)
         judge_config = judge.resolve_judge(args.judge_config)
         judge.assert_distinct_endpoint(judge_config, llm)  # asymmetric verification (J2)
+        # DBF-G1-POLICY: the snapshot is validated BEFORE run_attempt — an
+        # invalid/missing snapshot is a bounded error with no workspace and
+        # no harvester invocation (P2/P6).
+        policy = (
+            load_policy_snapshot(args.license_policy)
+            if args.license_policy is not None
+            else None
+        )
         result = run_attempt(
             request,
             args.harvester,
@@ -118,6 +133,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             attempt=args.attempt,
             judge=judge_config,
             judge_seed=args.judge_seed,
+            license_policy=policy,
         )
     except CorpusArchitectError as exc:
         print(f"error: {exc}", file=sys.stderr)

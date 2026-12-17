@@ -82,7 +82,9 @@ def flag(name):
 spec = json.loads(Path(os.environ["FAKE_SPEC"]).read_text(encoding="utf-8"))
 log_path = Path(os.environ["FAKE_LOG"])
 
-if flag("--open-request") is not None:
+if flag("--decide-license") is not None:
+    phase = "decide-license"
+elif flag("--open-request") is not None:
     phase = "open-request"
 elif flag("--clear-request") is not None:
     phase = "clear-request"
@@ -99,6 +101,22 @@ out_dir = None
 if config_path:
     cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
     out_dir = Path(cfg["harvester"]["output_dir"])
+
+# DBF-G1-POLICY: the fake --decide-license lever — records the decision
+# to fake_decisions.jsonl next to the rail log (fresh subprocess per
+# invocation, so the state rides the file like the real state DB).
+if phase == "decide-license":
+    decisions_path = log_path.parent / "fake_decisions.jsonl"
+    with decisions_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "dataset_id": flag("--decide-license"),
+            "category": flag("--category"),
+            "sha": flag("--decision-sha"),
+            "decision": flag("--decision"),
+            "decided_by": flag("--decided-by"),
+            "note": flag("--decision-note"),
+        }) + "\\n")
+    sys.exit(spec.get("decide_exit", 0))
 
 if phase == "harvest":
     seen = 0
@@ -123,9 +141,29 @@ if phase == "harvest":
 if phase == "export-check":
     code = spec.get("export_exit", 0)
     if "export_report" in spec and out_dir is not None:
+        report = json.loads(json.dumps(spec["export_report"]))
+        # DBF-G1-POLICY: recorded decisions win over the canned policy
+        # verdicts (exact (dataset_id, category, sha) lookup, like the real
+        # gate); spec["decisions_apply"] = False sabotages the overlay for
+        # verify_failed scenarios.
+        if spec.get("decisions_apply", True):
+            decisions_path = log_path.parent / "fake_decisions.jsonl"
+            latest = {}
+            if decisions_path.exists():
+                for line in decisions_path.read_text(encoding="utf-8").splitlines():
+                    decision = json.loads(line)
+                    latest[(decision["dataset_id"], decision["category"], decision["sha"])] = decision
+            for cat_report in report.get("categories", {}).values():
+                for contributor in cat_report.get("contributors", []):
+                    decision = latest.get(
+                        (contributor["dataset_id"], contributor.get("category"), contributor["revision"])
+                    )
+                    if decision is not None:
+                        contributor["verdict"] = "ALLOWED" if decision["decision"] == "allow" else "BLOCKED"
+                        contributor["reason"] = "DECISION_ALLOW" if decision["decision"] == "allow" else "DECISION_BLOCK"
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "export_gate_report.json").write_text(
-            json.dumps(spec["export_report"]), encoding="utf-8")
+            json.dumps(report), encoding="utf-8")
     sys.exit(code)
 
 sys.exit(spec.get("request_exit", 0))
