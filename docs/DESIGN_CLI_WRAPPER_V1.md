@@ -77,6 +77,11 @@ verdict (the owner rule). v1 records; the owner judges.
 12. **Tombstone.** Clear (`--clear-request <id>`, separate invocation) on a
     TERMINAL outcome (`pass-to-architect`/`exhausted`/`blocked`); leave OPEN on
     `request-more`/`refine` (the request continues; the caller re-invokes).
+    DBF-G2-LIFECYCLE: the Harvester tombstone is an **attempt-local marker**
+    (each attempt has its own state DB, so its own tombstone); the
+    request-level lifecycle is the CA-owned `request_status.json` plus the
+    per-attempt seals, and request continuation is tracked there, not in the
+    Harvester.
 
 **Four separate HV invocations** (open / harvest / export-check / clear) — the
 one-action guard forbids combining them. The wrapper orchestrates the sequence.
@@ -109,7 +114,11 @@ one-action guard forbids combining them. The wrapper orchestrates the sequence.
   CA_LLM_API_KEY`).
 - **D4 — single attempt per invocation:** v1 runs ONE attempt and routes; the
   multi-attempt loop (refine/request-more re-invocation) is orchestrated by the
-  caller. The tombstone stays open across attempts of a continuing request.
+  caller. DBF-G2-LIFECYCLE: the Harvester tombstone is an **attempt-local
+  marker** — each attempt has its own state DB and its own tombstone row; the
+  request-level lifecycle is the CA-owned `request_status.json` + attempt
+  seals, and request continuation across attempts is tracked by the CA's
+  request status, not by any Harvester marker.
 - **D5 — exit-2 retry:** bounded (e.g. 3 attempts with backoff), then `blocked`;
   never counted as a verdict (HARVEST_HANDOFF §3.2).
 - **D6 — mechanical-pass for `accepted`:** the export gate has no `BLOCKED`

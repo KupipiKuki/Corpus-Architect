@@ -43,3 +43,9 @@ class FeedbackError(CorpusArchitectError):
 class LicensePolicyError(CorpusArchitectError):
     """The license-policy snapshot is invalid, or its application blocked
     finalization (G1, design DATABASE_FINALIZATION §3)."""
+
+
+class LifecycleError(CorpusArchitectError):
+    """The request lifecycle layer failed: invalid/unreadable request status,
+    a conflicting payload or sealed-record integrity fault, a lock timeout,
+    or a missing caller authorization (G2, design DATABASE_FINALIZATION §4)."""

@@ -3,8 +3,14 @@
     corpus-architect run --request REQ.json --harvester PATH/to/gemma_dataset_harvester.py
                          [--llm-config llm.yaml] [--attempt N]
                          [--judge-config judge.yaml] [--judge-seed N]
+                         [--actor ACTOR] [--authorize-attempt REASON]
     corpus-architect validate --request REQ.json
     corpus-architect lessons --request-dir DIR [--format md|json]
+    corpus-architect status --request-dir DIR [--format md|json]
+    corpus-architect abandon --request-dir DIR --actor ACTOR --reason REASON
+    corpus-architect reconcile --request-dir DIR --harvester PATH
+                               [--adopt-legacy]
+                               [--close-local-markers --actor ACTOR --reason REASON]
 
 Exit codes: 0 success; 1 a bounded operator error (invalid request,
 unresolved llm/judge config, non-distinct judge endpoint, missing
@@ -28,7 +34,7 @@ import argparse
 import sys
 from typing import Sequence
 
-from . import __version__, feedback, judge
+from . import __version__, feedback, judge, lifecycle
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
 from .license_policy import load_policy_snapshot
@@ -73,6 +79,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="path to the owner-approved license-policy snapshot (YAML/JSON); validated "
         "before any harvester invocation (G1; no default, no env fallback)",
     )
+    run_parser.add_argument(
+        "--actor",
+        default=None,
+        help="the caller authorizing this run (G2; required with --authorize-attempt "
+        "for any attempt beyond the first and for any run on a closed request)",
+    )
+    run_parser.add_argument(
+        "--authorize-attempt",
+        dest="authorize_attempt",
+        default=None,
+        help="the authorization reason recorded in request_status.json (G2; required "
+        "with --actor for another attempt or a closed request, which it reopens)",
+    )
 
     validate_parser = subparsers.add_parser(
         "validate", help="validate + full-match-check a harvest request (no harvester invocation)"
@@ -92,6 +111,47 @@ def build_parser() -> argparse.ArgumentParser:
         default="md",
         help="output format (default: md)",
     )
+
+    status_parser = subparsers.add_parser(
+        "status",
+        help="print the read-only request lifecycle status (G2: request_status.json, or a derived view)",
+    )
+    status_parser.add_argument("--request-dir", required=True, help="request directory")
+    status_parser.add_argument(
+        "--format", choices=("md", "json"), default="md", help="output format (default: md)"
+    )
+
+    abandon_parser = subparsers.add_parser(
+        "abandon", help="close an existing OPEN request as abandoned (G2)"
+    )
+    abandon_parser.add_argument("--request-dir", required=True, help="request directory")
+    abandon_parser.add_argument("--actor", required=True, help="who is abandoning the request")
+    abandon_parser.add_argument("--reason", required=True, help="why the request is abandoned")
+
+    reconcile_parser = subparsers.add_parser(
+        "reconcile",
+        help="reconcile the request lifecycle with the Harvester's attempt-local tombstones "
+        "(G2; supported CLI paths only)",
+    )
+    reconcile_parser.add_argument("--request-dir", required=True, help="request directory")
+    reconcile_parser.add_argument(
+        "--harvester", required=True, help="path to gemma_dataset_harvester.py (subprocess only)"
+    )
+    reconcile_parser.add_argument(
+        "--adopt-legacy",
+        action="store_true",
+        help="create request_status.json from the attempt records and seal every valid "
+        "unsealed attempt via the finalization tail",
+    )
+    reconcile_parser.add_argument(
+        "--close-local-markers",
+        dest="close_local_markers",
+        action="store_true",
+        help="clear each open attempt-local tombstone via the supported --clear-request CLI "
+        "(closed request only; requires --actor and --reason)",
+    )
+    reconcile_parser.add_argument("--actor", default=None, help="who is closing the local markers")
+    reconcile_parser.add_argument("--reason", default=None, help="why the local markers are closed")
     return parser
 
 
@@ -110,6 +170,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else feedback.render_markdown(summary)
             )
             print(rendered, end="")
+            return 0
+        if args.command == "status":
+            # DBF-G2-LIFECYCLE (L6): the read-only status view — handled
+            # BEFORE load_request: no harvester, no request validation, no
+            # writes.
+            rendered = lifecycle.render_status(args.request_dir, fmt=args.format)
+            print(rendered, end="")
+            return 0
+        if args.command == "abandon":
+            print(lifecycle.abandon_request(args.request_dir, actor=args.actor, reason=args.reason), end="")
+            return 0
+        if args.command == "reconcile":
+            receipt_path = lifecycle.reconcile(
+                args.request_dir,
+                harvester=args.harvester,
+                adopt_legacy=args.adopt_legacy,
+                close_local_markers=args.close_local_markers,
+                actor=args.actor,
+                reason=args.reason,
+            )
+            print(f"reconciliation receipt: {receipt_path}")
             return 0
         request = load_request(args.request)
         if args.command == "validate":
@@ -134,6 +215,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             judge=judge_config,
             judge_seed=args.judge_seed,
             license_policy=policy,
+            actor=args.actor,
+            authorize_attempt=args.authorize_attempt,
+            lifecycle=True,
         )
     except CorpusArchitectError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -145,6 +229,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"confidence: {round(verdict['confidence'], 4)} "
         f"accepted: {verdict['accepted']}"
     )
+    if result.replayed:
+        # DBF-G2-LIFECYCLE (L4): the sealed identical-payload replay — the
+        # existing record returned unchanged, exit 0.
+        print(
+            f"replay: attempt {result.record['attempt']} is sealed for this exact "
+            "payload; the existing record was returned unchanged"
+        )
     return 0
 
 

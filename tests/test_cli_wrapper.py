@@ -88,6 +88,8 @@ elif flag("--open-request") is not None:
     phase = "open-request"
 elif flag("--clear-request") is not None:
     phase = "clear-request"
+elif "--list-requests" in args:
+    phase = "list-requests"
 elif "--export-check" in args:
     phase = "export-check"
 else:
@@ -117,6 +119,42 @@ if phase == "decide-license":
             "note": flag("--decision-note"),
         }) + "\\n")
     sys.exit(spec.get("decide_exit", 0))
+
+# DBF-G2-LIFECYCLE: the fake --list-requests lever — prints the canned
+# open tombstones (spec["open_requests"]: [{id, opened_at}]) for THIS
+# config's attempt-local state, minus the ids cleared by earlier
+# --clear-request invocations on the SAME config (each attempt has its
+# own state DB; the state rides cleared_requests.jsonl next to the rail
+# log).
+if phase == "list-requests":
+    cleared_path = log_path.parent / "cleared_requests.jsonl"
+    cleared = set()
+    config_key = str(Path(config_path).resolve()) if config_path else None
+    if cleared_path.exists():
+        for line in cleared_path.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line)
+            if entry.get("config") == config_key:
+                cleared.add(entry.get("id"))
+    requests = [r for r in spec.get("open_requests", []) if r.get("id") not in cleared]
+    if requests:
+        print(f"OPEN REQUESTS ({len(requests)}):")
+        for r in requests:
+            print(f"REQUEST {r['id']} opened_at={r['opened_at']}")
+    else:
+        print("No open request tombstones - the harvester holds no open requests.")
+    sys.exit(spec.get("list_requests_exit", 0))
+
+# DBF-G2-LIFECYCLE: the fake --clear-request lever — records the cleared
+# id per attempt config (idempotent state, like the real tombstone delete)
+# and exits clear_request_exit (defaulting to the legacy request_exit).
+if phase == "clear-request":
+    cleared_path = log_path.parent / "cleared_requests.jsonl"
+    with cleared_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "config": str(Path(config_path).resolve()) if config_path else None,
+            "id": flag("--clear-request"),
+        }) + "\\n")
+    sys.exit(spec.get("clear_request_exit", spec.get("request_exit", 0)))
 
 if phase == "harvest":
     seen = 0

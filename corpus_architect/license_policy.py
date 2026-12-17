@@ -300,12 +300,15 @@ def match_and_apply(
     policy: PolicySnapshot,
     contributors: list[Mapping[str, Any]],
     rail: list[dict[str, Any]],
+    note=None,
 ) -> list[dict[str, Any]]:
     """Phase 2 (design §3.2 step 2): exact-key match + application.
 
     Mutates `rail` with one decide-license invocation per applied entry.
     Returns the per-entry result rows (receipt `entries`). Unmatched
     entries and unlisted contributors NEVER touch the CLI.
+    DBF-G2-LIFECYCLE: `note` is the incremental-rail callback (each
+    invocation is persisted as it happens); None keeps the legacy rail.
     """
     by_key: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     for contributor in contributors:
@@ -350,6 +353,8 @@ def match_and_apply(
             decision_note(entry, snapshot_id),
         )
         rail.append(invocation)
+        if note is not None:
+            note(invocation)
         result["cli_exit_code"] = invocation["exit_code"]
         result["outcome"] = "applied" if invocation["exit_code"] == 0 else "apply_failed"
         results.append(result)

@@ -198,7 +198,10 @@ lifetimes, and conflating them is what would create two sources of truth.
 
 So the harvester keeps a **request tombstone** (open request ids) and nothing
 else about the request; it cannot answer "why was this harvested" — nor should
-it. That answer is a Corpus Architect verdict.
+it. That answer is a Corpus Architect verdict. DBF-G2-LIFECYCLE: the
+harvester's tombstone is a **per-attempt local marker** (each attempt has its
+own state DB); the authoritative request-level status is owned by the Corpus
+Architect (`request_status.json` plus the per-attempt seals).
 
 **Consequence to design for:** because the harvester forgets a cleared request,
 the Corpus Architect's record is the *only* durable link between a request and

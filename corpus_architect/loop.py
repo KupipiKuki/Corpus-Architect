@@ -31,8 +31,10 @@ from typing import Any, Mapping, NamedTuple
 from . import evaluate, refine, runner
 from . import judge as judge_module
 from . import license_policy as license_policy_module
+from . import lifecycle as lifecycle_module
 from .configgen import OUTPUT_DIRNAME, generate_configs
 from .errors import CorpusArchitectError, LicensePolicyError, RecordError, WorkspaceError
+from .lifecycle import TERMINAL_OUTCOMES  # the authoritative G2 definition
 from .request import validate_attempt_record
 
 RECORD_FILENAME = "attempt_record.json"
@@ -43,20 +45,45 @@ LESSONS_FILENAME = "lessons_learned.jsonl"
 MANIFEST_FILENAME = "harvest_manifest.json"
 EXPORT_REPORT_FILENAME = "export_gate_report.json"
 
-# P10: outcomes that close the request (tombstone cleared); request-more
-# (and the v2 refine route) leave it OPEN for the caller's re-invocation.
-TERMINAL_OUTCOMES = frozenset({"pass-to-architect", "exhausted", "blocked"})
+# P10: outcomes that close the request; request-more (and the v2 refine
+# route) leave it OPEN for the caller's re-invocation. DBF-G2-LIFECYCLE:
+# the authoritative definition lives in lifecycle.py (the request-level
+# close semantics); the import above re-exports it as loop.TERMINAL_OUTCOMES.
 
 _ATTEMPT_DIR_RE = re.compile(r"^attempt-([0-9]+)$")
 
+# CA-V2-REFINE (R3): the below-gate skip reasons, shared by the live run
+# and the G2 recovery lessons rebuild (identical strings, one source).
+_SOURCE_EXHAUSTED_SKIP = (
+    "source exhausted: the declared sources returned no new rows; a source "
+    "change is R1-deferred, so no refine proposal"
+)
+_NO_TIGHTENING_SKIP = (
+    "no expressible tightening: no failed max_dup_ratio with "
+    "shape.seq_len >= 2 and no swappable failed min_test_pass_rate "
+    "criterion (tightening-only rule table)"
+)
+
+
+def _cap_skip_reason(attempt: int) -> str:
+    return (
+        f"attempt cap: attempt {attempt} exceeds REFINE_MAX_ATTEMPTS "
+        f"({refine.REFINE_MAX_ATTEMPTS}) refine proposals; no further proposal"
+    )
+
 
 class AttemptResult(NamedTuple):
-    """The loop's deliverables: the persisted record and its locations."""
+    """The loop's deliverables: the persisted record and its locations.
+
+    DBF-G2-LIFECYCLE: `replayed` marks a sealed identical-payload replay —
+    the existing record returned unchanged, no new invocations/lessons.
+    """
 
     record: dict[str, Any]
     attempt_dir: Path
     request_dir: Path
     rail: list[dict[str, Any]]
+    replayed: bool = False
 
 
 class _Dirs(NamedTuple):
@@ -177,6 +204,7 @@ def _apply_license_policy(
     config_path: str,
     rail: list[dict[str, Any]],
     policy: license_policy_module.PolicySnapshot,
+    note=None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """DBF-G1-POLICY (design §3.2, with-snapshot flow): discovery
     export-check (preserved at export_gate_report.discovery.json) ->
@@ -185,12 +213,20 @@ def _apply_license_policy(
     finalization: the receipt (partial outcomes) + frozen snapshot +
     rail are persisted, then a bounded LicensePolicyError is raised BEFORE
     any record build/validation/persist (no record, no seal). Success
-    returns (final report, the additive lessons license_policy block)."""
+    returns (final report, the additive lessons license_policy block).
+    DBF-G2-LIFECYCLE: `note` is the incremental-rail callback (each
+    invocation is persisted as it happens); None keeps the legacy rail."""
     category = request["category"]
     output_dir = dirs.attempt_dir / OUTPUT_DIRNAME
+
+    def _add(entry: dict[str, Any]) -> None:
+        rail.append(entry)
+        if note is not None:
+            note(entry)
+
     license_policy_module.freeze_snapshot(policy, dirs.attempt_dir)
     # 1. Discovery: the existing export-check call, report preserved.
-    rail.append(runner.export_check(harvester, config_path))
+    _add(runner.export_check(harvester, config_path))
     discovery_path = output_dir / EXPORT_REPORT_FILENAME
     discovery_report = _load_json(discovery_path)
     if discovery_path.is_file():
@@ -200,10 +236,10 @@ def _apply_license_policy(
     contributors = license_policy_module.contributors_of(discovery_report, category)
     # 2. Exact-key match + application (one rail entry per decide-license).
     results = license_policy_module.match_and_apply(
-        harvester, config_path, policy, contributors, rail
+        harvester, config_path, policy, contributors, rail, note=note
     )
     # 3. Final check: the report the existing evaluation reads below.
-    rail.append(runner.export_check(harvester, config_path))
+    _add(runner.export_check(harvester, config_path))
     final_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
     license_policy_module.verify_final(final_report, category, results)
     receipt = license_policy_module.build_receipt(
@@ -238,6 +274,9 @@ def run_attempt(
     judge_caller=None,
     judge_seed: int = judge_module.DEFAULT_JUDGE_SEED,
     license_policy: license_policy_module.PolicySnapshot | None = None,
+    actor: str | None = None,
+    authorize_attempt: str | None = None,
+    lifecycle: bool = False,
 ) -> AttemptResult:
     """Execute one attempt of the deterministic loop and persist everything.
 
@@ -254,20 +293,93 @@ def run_attempt(
     discovery -> --decide-license -> final-verify phase; a block
     condition (conflict/apply_failed/verify_failed) raises a bounded
     LicensePolicyError BEFORE any record is built (no record, no seal).
+    DBF-G2-LIFECYCLE: `lifecycle=True` enables the G2 request lifecycle
+    (design §4.4) — the per-request advisory lock, the sealed-identical
+    replay, conflicting-payload refusal, valid-unsealed-record recovery,
+    the caller authorization check (`actor` + `authorize_attempt`) and
+    the idempotent finalization tail (seal + request_status.json). The
+    CLI `run` command always enables it; `lifecycle=False` (default)
+    keeps the pre-G2 library contract byte-identical.
     """
     if max_attempts < 1:
         raise CorpusArchitectError(f"max_attempts must be >= 1, got {max_attempts}")
     harvester = Path(harvester)
     if not harvester.is_file():
         raise CorpusArchitectError(f"harvester script not found: {harvester}")
+    dirs = resolve_dirs(request, attempt)
+
+    def _mkdir() -> None:
+        try:
+            dirs.attempt_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise WorkspaceError(f"attempt workspace could not be created: {exc}") from exc
+
+    def _execute(lifecycle_enabled: bool) -> AttemptResult:
+        return _execute_attempt(
+            request,
+            harvester,
+            llm,
+            dirs,
+            backoff_s=backoff_s,
+            max_attempts=max_attempts,
+            judge=judge,
+            judge_caller=judge_caller,
+            judge_seed=judge_seed,
+            license_policy=license_policy,
+            lifecycle=lifecycle_enabled,
+        )
+
+    if not lifecycle:
+        _mkdir()
+        return _execute(False)
+    # DBF-G2-LIFECYCLE (L4): the per-request advisory lock serializes
+    # duplicate invocations of the same request for the whole run (the OS
+    # releases it on crash); the pre-run check decides replay / conflict /
+    # recovery / authorization before anything is written — a refused run
+    # leaves no attempt dir behind.
+    with lifecycle_module.request_lock(dirs.request_dir):
+        decision = lifecycle_module.pre_run_check(
+            request,
+            request_dir=dirs.request_dir,
+            attempt_dir=dirs.attempt_dir,
+            attempt=dirs.attempt,
+            harvester=harvester,
+            actor=actor,
+            authorize_attempt=authorize_attempt,
+            lessons_entry_builder=recovery_lessons_entry,
+        )
+        if decision is not None:
+            return AttemptResult(
+                record=decision.record,
+                attempt_dir=dirs.attempt_dir,
+                request_dir=dirs.request_dir,
+                rail=decision.rail,
+                replayed=decision.replayed,
+            )
+        _mkdir()
+        return _execute(True)
+
+
+def _execute_attempt(
+    request: Mapping[str, Any],
+    harvester: Path,
+    llm: Mapping[str, str],
+    dirs: _Dirs,
+    *,
+    backoff_s: float,
+    max_attempts: int,
+    judge: Mapping[str, str] | None,
+    judge_caller,
+    judge_seed: int,
+    license_policy: license_policy_module.PolicySnapshot | None,
+    lifecycle: bool,
+) -> AttemptResult:
+    """The attempt body: harvest -> evaluate -> route -> persist. The G2
+    lifecycle paths (replay/recovery/authorization) are decided before
+    this runs; `lifecycle` switches the rail persistence to incremental
+    and the ending to the idempotent finalization tail."""
     request_id = request["request_id"]
     category = request["category"]
-    dirs = resolve_dirs(request, attempt)
-    try:
-        dirs.attempt_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise WorkspaceError(f"attempt workspace could not be created: {exc}") from exc
-
     handoff = json.loads(json.dumps(request))  # the request as issued, verbatim
     (dirs.attempt_dir / REQUEST_FILENAME).write_text(
         json.dumps(handoff, indent=2) + "\n", encoding="utf-8"
@@ -278,20 +390,31 @@ def run_attempt(
     output_dir = dirs.attempt_dir / OUTPUT_DIRNAME
 
     rail: list[dict[str, Any]] = []
-    rail.append(runner.open_request(harvester, config_path, request_id))
-    rail.extend(
-        runner.harvest_with_retry(
-            harvester,
-            config_path,
-            category,
-            request["limits"]["timeout_seconds"],
-            request["limits"]["workers"],
-            kaggle_config=generated["kaggle_config"],
-            discovery_config=generated["discovery_config"],
-            backoff_s=backoff_s,
-            max_attempts=max_attempts,
-        )
-    )
+
+    def _persist(*_entry: dict[str, Any]) -> None:
+        if lifecycle:
+            # DBF-G2-LIFECYCLE (L4): incremental rail persistence — every
+            # invocation is on disk the moment it happens. (The appended
+            # entry is already in `rail`; the callback only persists.)
+            lifecycle_module.write_rail(dirs.attempt_dir, rail)
+
+    def _note(entry: dict[str, Any]) -> None:
+        rail.append(entry)
+        _persist()
+
+    _note(runner.open_request(harvester, config_path, request_id))
+    for invocation in runner.harvest_with_retry(
+        harvester,
+        config_path,
+        category,
+        request["limits"]["timeout_seconds"],
+        request["limits"]["workers"],
+        kaggle_config=generated["kaggle_config"],
+        discovery_config=generated["discovery_config"],
+        backoff_s=backoff_s,
+        max_attempts=max_attempts,
+    ):
+        _note(invocation)
     harvest_invocation = rail[-1]
     harvest_exit = harvest_invocation["exit_code"]
 
@@ -302,12 +425,12 @@ def run_attempt(
         if license_policy is None:
             # DBF-G1-POLICY: no snapshot — byte-identical behavior, ONE
             # export-check, no discovery copy, no receipt.
-            rail.append(runner.export_check(harvester, config_path))
+            _note(runner.export_check(harvester, config_path))
             manifest = _load_json(output_dir / MANIFEST_FILENAME)
             export_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
         else:
             export_report, license_block = _apply_license_policy(
-                request, dirs, harvester, config_path, rail, license_policy
+                request, dirs, harvester, config_path, rail, license_policy, note=_persist
             )
             manifest = _load_json(output_dir / MANIFEST_FILENAME)
 
@@ -342,19 +465,13 @@ def run_attempt(
             evaluate.category_summary(manifest, category), measured["new_rows"]
         ):
             outcome = "exhausted"
-            refine_skip_reason = (
-                "source exhausted: the declared sources returned no new rows; a source "
-                "change is R1-deferred, so no refine proposal"
-            )
+            refine_skip_reason = _SOURCE_EXHAUSTED_SKIP
         elif dirs.attempt > refine.REFINE_MAX_ATTEMPTS:
             # CA-V2-REFINE: the CA-side attempt cap — a below-gate verdict past
             # the cap is terminal exhausted, reason naming the cap (never
             # source exhaustion), with NO proposal.
             outcome = "exhausted"
-            refine_skip_reason = (
-                f"attempt cap: attempt {dirs.attempt} exceeds REFINE_MAX_ATTEMPTS "
-                f"({refine.REFINE_MAX_ATTEMPTS}) refine proposals; no further proposal"
-            )
+            refine_skip_reason = _cap_skip_reason(dirs.attempt)
             reason += (
                 f"; below the gate at attempt {dirs.attempt}: refine attempt cap "
                 f"REFINE_MAX_ATTEMPTS ({refine.REFINE_MAX_ATTEMPTS}) reached — "
@@ -374,11 +491,7 @@ def run_attempt(
                 )
             else:
                 outcome = "request-more"
-                refine_skip_reason = (
-                    "no expressible tightening: no failed max_dup_ratio with "
-                    "shape.seq_len >= 2 and no swappable failed min_test_pass_rate "
-                    "criterion (tightening-only rule table)"
-                )
+                refine_skip_reason = _NO_TIGHTENING_SKIP
                 reason += (
                     "; below the gate: no expressible tightening (tightening-only) "
                     "— request-more"
@@ -438,17 +551,6 @@ def run_attempt(
         record["refine_proposal"] = refine_proposal
     record["outcome"] = outcome
     validate_attempt_record(record)
-    # CA-V2-JUDGE: allow_nan=False is the last-line finiteness guard — the
-    # judge score is parse-guarded (judge.parse_judgement rejects NaN/inf),
-    # and the writer refuses to persist any non-finite value that reaches
-    # it anyway (bounded RecordError, never a traceback).
-    try:
-        serialized = json.dumps(record, indent=2, allow_nan=False)
-    except ValueError as exc:
-        raise RecordError(
-            "attempt record contains a non-finite value; refusing to serialize (allow_nan=False)"
-        ) from exc
-    (dirs.attempt_dir / RECORD_FILENAME).write_text(serialized + "\n", encoding="utf-8")
     # CA-V2-REFINE (R3): the below-gate refine summary for lessons. The
     # record is the authoritative carrier; this block is the summary —
     # `reason` names why no proposal was made (cap / no expressible
@@ -460,6 +562,40 @@ def run_attempt(
             "rationale": refine_proposal["rationale"] if refine_proposal is not None else None,
             "reason": refine_skip_reason,
         }
+    if lifecycle:
+        # DBF-G2-LIFECYCLE (L5): the idempotent finalization tail — record
+        # write (no seal), lessons once, final rail, terminal
+        # clear-request, the exclusive seal, the atomic status update.
+        lifecycle_module.finalize_attempt(
+            record,
+            request_dir=dirs.request_dir,
+            attempt_dir=dirs.attempt_dir,
+            attempt=dirs.attempt,
+            payload_sha=lifecycle_module.payload_sha256(request),
+            rail=rail,
+            lessons_entry=_lessons_entry(
+                dirs, record, request, excluded, refine_block, license_block
+            ),
+            harvester=harvester,
+            config_path=config_path,
+        )
+        return AttemptResult(
+            record=record,
+            attempt_dir=dirs.attempt_dir,
+            request_dir=dirs.request_dir,
+            rail=rail,
+        )
+    # CA-V2-JUDGE: allow_nan=False is the last-line finiteness guard — the
+    # judge score is parse-guarded (judge.parse_judgement rejects NaN/inf),
+    # and the writer refuses to persist any non-finite value that reaches
+    # it anyway (bounded RecordError, never a traceback).
+    try:
+        serialized = json.dumps(record, indent=2, allow_nan=False)
+    except ValueError as exc:
+        raise RecordError(
+            "attempt record contains a non-finite value; refusing to serialize (allow_nan=False)"
+        ) from exc
+    (dirs.attempt_dir / RECORD_FILENAME).write_text(serialized + "\n", encoding="utf-8")
     _append_lessons(dirs, record, request, excluded, refine_block, license_block)
 
     if outcome in TERMINAL_OUTCOMES:
@@ -468,17 +604,17 @@ def run_attempt(
     return AttemptResult(record=record, attempt_dir=dirs.attempt_dir, request_dir=dirs.request_dir, rail=rail)
 
 
-def _append_lessons(
+def _lessons_entry(
     dirs: _Dirs,
     record: Mapping[str, Any],
     request: Mapping[str, Any],
     excluded: list[dict[str, str]],
     refine_block: Mapping[str, Any] | None = None,
     license_block: Mapping[str, Any] | None = None,
-) -> None:
-    """P9: structured facts only (v1 has no feedback loop) at request level."""
+) -> dict[str, Any]:
+    """P9: the structured lessons entry (v1 has no feedback loop)."""
     verdict = record["verdict"]
-    entry = {
+    entry: dict[str, Any] = {
         "request_id": record["request_id"],
         "attempt": record["attempt"],
         "recorded_at": verdict["decided_at"],
@@ -503,6 +639,53 @@ def _append_lessons(
     if license_block is not None:
         # DBF-G1-POLICY: the additive success-path block (P5).
         entry["license_policy"] = dict(license_block)
+    return entry
+
+
+def recovery_lessons_entry(record: Mapping[str, Any]) -> dict[str, Any]:
+    """DBF-G2-LIFECYCLE (L5d, recovery): rebuild the lessons entry for a
+    valid unsealed record deterministically from the persisted record and
+    its own attempt artifacts — no re-harvest, never a duplicate."""
+    request = record["handoff"]
+    attempt_dir = Path(record["package"]["manifest"]).parents[1]
+    dirs = _Dirs(attempt_dir=attempt_dir, request_dir=attempt_dir.parent, attempt=record["attempt"])
+    output_dir = attempt_dir / OUTPUT_DIRNAME
+    manifest = _load_json(output_dir / MANIFEST_FILENAME)
+    export_report = _load_json(output_dir / EXPORT_REPORT_FILENAME)
+    _, excluded = evaluate.dataset_approvals(manifest, export_report, request["category"])
+    refine_block: dict[str, Any] | None = None
+    if record["outcome"] in {"refine", "request-more", "exhausted"}:
+        proposal = record.get("refine_proposal")
+        reason = None
+        verdict_reason = str(record["verdict"].get("reason", ""))
+        if record["outcome"] == "exhausted" and "attempt cap" in verdict_reason:
+            reason = _cap_skip_reason(record["attempt"])
+        elif record["outcome"] == "exhausted" and "source exhausted" in verdict_reason:
+            reason = _SOURCE_EXHAUSTED_SKIP
+        elif record["outcome"] == "request-more":
+            reason = _NO_TIGHTENING_SKIP
+        refine_block = {
+            "proposed": proposal is not None,
+            "rationale": proposal["rationale"] if proposal is not None else None,
+            "reason": reason,
+        }
+    license_block = None
+    receipt = _load_json(attempt_dir / license_policy_module.RECEIPT_FILENAME)
+    if receipt is not None:
+        license_block = license_policy_module.lessons_block(receipt, attempt_dir)
+    return _lessons_entry(dirs, record, request, excluded, refine_block, license_block)
+
+
+def _append_lessons(
+    dirs: _Dirs,
+    record: Mapping[str, Any],
+    request: Mapping[str, Any],
+    excluded: list[dict[str, str]],
+    refine_block: Mapping[str, Any] | None = None,
+    license_block: Mapping[str, Any] | None = None,
+) -> None:
+    """P9: append the structured lessons entry at request level."""
+    entry = _lessons_entry(dirs, record, request, excluded, refine_block, license_block)
     lessons_path = dirs.request_dir / LESSONS_FILENAME
     with lessons_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
