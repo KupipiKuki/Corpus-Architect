@@ -144,6 +144,11 @@ def _require_opt_str(value: Any, where: str) -> str | None:
     return _require_str(value, where)
 
 
+def _is_exact_int(value: Any) -> bool:
+    """An exact int: bool (a subclass of int) and float are NOT ints here."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     temp = path.with_name(path.name + ".tmp")
     temp.write_bytes(payload)
@@ -202,7 +207,7 @@ def _validate_status(data: Any) -> dict[str, Any]:
     missing = sorted(set(STATUS_TOP_KEYS) - set(data), key=str)
     if missing:
         raise LifecycleError(_bound(f"request_status.json: missing key(s): {missing}"))
-    if data["schema_version"] != 1:
+    if not _is_exact_int(data["schema_version"]) or data["schema_version"] != 1:
         raise LifecycleError(
             _bound(f"request_status.json: schema_version must be 1, got {data['schema_version']!r}")
         )
@@ -220,7 +225,7 @@ def _validate_status(data: Any) -> dict[str, Any]:
         raise LifecycleError(
             _bound("request_status.json: close_reason must be null, 'abandoned' or 'terminal:<outcome>'")
         )
-    if not (data["closed_by_attempt"] is None or isinstance(data["closed_by_attempt"], int)):
+    if not (data["closed_by_attempt"] is None or _is_exact_int(data["closed_by_attempt"])):
         raise LifecycleError(_bound("request_status.json: closed_by_attempt must be an int or null"))
     _require_opt_str(data["closed_by_actor"], "closed_by_actor")
     _require_opt_str(data["close_note"], "close_note")
@@ -241,6 +246,10 @@ def _validate_status(data: Any) -> dict[str, Any]:
         missing = sorted(set(ATTEMPT_ENTRY_KEYS) - set(entry), key=str)
         if missing:
             raise LifecycleError(_bound(f"request_status.json: {where} missing key(s): {missing}"))
+        if not _is_exact_int(entry["attempt"]):
+            raise LifecycleError(
+                _bound(f"request_status.json: {where}.attempt must be an exact int (no bool/float)")
+            )
         if entry["attempt"] != int(key):
             raise LifecycleError(_bound(f"request_status.json: {where}.attempt must equal the key"))
         if entry["state"] not in (STATE_SEALED, STATE_LEGACY_UNSEALED):
@@ -272,7 +281,7 @@ def _validate_status(data: Any) -> dict[str, Any]:
         missing = sorted(set(AUTHORIZATION_KEYS) - set(entry), key=str)
         if missing:
             raise LifecycleError(_bound(f"request_status.json: {where} missing key(s): {missing}"))
-        if not isinstance(entry["attempt"], int):
+        if not _is_exact_int(entry["attempt"]):
             raise LifecycleError(_bound(f"request_status.json: {where}.attempt must be an int"))
         _require_str(entry["actor"], f"{where}.actor")
         _require_str(entry["reason"], f"{where}.reason")
@@ -291,7 +300,7 @@ def _validate_status(data: Any) -> dict[str, Any]:
             raise LifecycleError(_bound(f"request_status.json: {where}.event must be closed|reopened"))
         _require_str(entry.get("at"), f"{where}.at")
         _require_str(entry.get("reason"), f"{where}.reason")
-        if "attempt" in entry and not (entry["attempt"] is None or isinstance(entry["attempt"], int)):
+        if "attempt" in entry and not (entry["attempt"] is None or _is_exact_int(entry["attempt"])):
             raise LifecycleError(_bound(f"request_status.json: {where}.attempt must be an int or null"))
         if "actor" in entry:
             _require_str(entry["actor"], f"{where}.actor")
@@ -377,10 +386,10 @@ def _validate_seal(data: Any, path: Path) -> dict[str, Any]:
     missing = sorted(set(SEAL_KEYS) - set(data), key=str)
     if missing:
         raise LifecycleError(_bound(f"{SEAL_FILENAME} missing key(s): {missing}"))
-    if data["schema_version"] != 1:
+    if not _is_exact_int(data["schema_version"]) or data["schema_version"] != 1:
         raise LifecycleError(_bound(f"{SEAL_FILENAME}: schema_version must be 1"))
     _require_str(data["request_id"], "seal.request_id")
-    if not isinstance(data["attempt"], int):
+    if not _is_exact_int(data["attempt"]):
         raise LifecycleError(_bound("seal.attempt must be an int"))
     _require_str(data["sealed_at"], "seal.sealed_at")
     _require_str(data["outcome"], "seal.outcome")
@@ -457,6 +466,37 @@ def _sealed_attempt_entry(
     }
 
 
+def _status_reflects_seal(
+    status: Mapping[str, Any],
+    request_id: str,
+    key: str,
+    entry: Mapping[str, Any],
+    seal: Mapping[str, Any],
+    attempt: int,
+) -> bool:
+    """True when the store already reflects the sealed attempt exactly —
+    the replay no-write condition (L4: an identical replay adds nothing)."""
+    if status["request_id"] != request_id:
+        return False
+    if status["attempts"].get(key) != entry:
+        return False
+    if seal["terminal"]:
+        close_reason = f"terminal:{seal['outcome']}"
+        if (
+            status["status"] != STATUS_CLOSED
+            or status["close_reason"] != close_reason
+            or status["closed_by_attempt"] != attempt
+        ):
+            return False
+        closed = [
+            item
+            for item in status["history"]
+            if item["event"] == "closed" and item["reason"] == close_reason and item.get("attempt") == attempt
+        ]
+        return len(closed) == 1  # exactly one closed event, no duplicate
+    return status["status"] == STATUS_OPEN
+
+
 def _ensure_status_after_seal(
     record: Mapping[str, Any],
     request_dir: Path,
@@ -465,15 +505,19 @@ def _ensure_status_after_seal(
     seal: Mapping[str, Any],
 ) -> None:
     """L5(h) + the replay self-heal: reflect a sealed attempt in the status
-    store (idempotent when the entry is already current)."""
+    store. A NO-OP (no write, no updated_at bump) when the store already
+    reflects the seal; otherwise the self-heal/update behavior is kept."""
     request_id = record["request_id"]
-    now = runner.utc_now()
+    key = str(attempt)
+    entry = _sealed_attempt_entry(attempt, seal, attempt_dir)
     status = load_status_if_exists(request_dir)
+    if status is not None and _status_reflects_seal(status, request_id, key, entry, seal, attempt):
+        return
+    now = runner.utc_now()
     if status is None:
         status = new_status(request_id, record["handoff"]["category"], opened_at=seal["sealed_at"])
     _check_status_request_id(status, request_id)
-    key = str(attempt)
-    status["attempts"][key] = _sealed_attempt_entry(attempt, seal, attempt_dir)
+    status["attempts"][key] = entry
     if seal["terminal"]:
         already = status["status"] == STATUS_CLOSED and status["closed_by_attempt"] == attempt
         if not already:
@@ -864,38 +908,40 @@ def pre_run_check(
 def abandon_request(request_dir: Path | str, *, actor: str, reason: str) -> str:
     """Close an existing OPEN request as abandoned (bounded error when the
     store is absent or the request is already closed); atomic; returns the
-    operator note."""
+    operator note. The load/validate/status-check/write runs under the
+    per-request advisory lock."""
     request_dir = Path(request_dir)
     if not request_dir.is_dir():
         raise LifecycleError(_bound(f"request dir not found: {request_dir.as_posix()}"))
     if not actor or not reason:
         raise LifecycleError(_bound("abandon requires --actor ACTOR and --reason REASON"))
-    status = load_status_if_exists(request_dir)
-    if status is None:
-        raise LifecycleError(
-            _bound(
-                f"no {STATUS_FILENAME} under {request_dir.as_posix()}: a request must be "
-                "adopted (reconcile --adopt-legacy) or run before it can be abandoned"
+    with request_lock(request_dir):
+        status = load_status_if_exists(request_dir)
+        if status is None:
+            raise LifecycleError(
+                _bound(
+                    f"no {STATUS_FILENAME} under {request_dir.as_posix()}: a request must be "
+                    "adopted (reconcile --adopt-legacy) or run before it can be abandoned"
+                )
             )
-        )
-    if status["status"] != STATUS_OPEN:
-        raise LifecycleError(
-            _bound(
-                f"request {status['request_id']} is already closed "
-                f"({status['close_reason']}); only an open request can be abandoned"
+        if status["status"] != STATUS_OPEN:
+            raise LifecycleError(
+                _bound(
+                    f"request {status['request_id']} is already closed "
+                    f"({status['close_reason']}); only an open request can be abandoned"
+                )
             )
+        now = runner.utc_now()
+        status["status"] = STATUS_CLOSED
+        status["closed_at"] = now
+        status["close_reason"] = CLOSE_ABANDONED
+        status["closed_by_actor"] = actor
+        status["close_note"] = reason
+        status["history"].append(
+            {"event": "closed", "at": now, "reason": CLOSE_ABANDONED, "actor": actor}
         )
-    now = runner.utc_now()
-    status["status"] = STATUS_CLOSED
-    status["closed_at"] = now
-    status["close_reason"] = CLOSE_ABANDONED
-    status["closed_by_actor"] = actor
-    status["close_note"] = reason
-    status["history"].append(
-        {"event": "closed", "at": now, "reason": CLOSE_ABANDONED, "actor": actor}
-    )
-    status["updated_at"] = now
-    write_status(request_dir, status)
+        status["updated_at"] = now
+        write_status(request_dir, status)
     return f"abandoned: {status['request_id']} closed (abandoned) by {actor}\n"
 
 

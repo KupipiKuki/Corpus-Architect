@@ -231,6 +231,43 @@ def test_status_store_strict_validation(tmp_path: Path, mutate, match: str) -> N
         lifecycle.load_status(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "mutate, match",
+    [
+        # bool is a subclass of int and float 1.0 == 1: both must be REJECTED
+        (lambda s: s.update(schema_version=True), "schema_version must be 1"),
+        (lambda s: s.update(schema_version=1.0), "schema_version must be 1"),
+        (lambda s: s.update(closed_by_attempt=True), "closed_by_attempt"),
+        (lambda s: s["attempts"]["1"].update(attempt=True), "exact int"),
+        (lambda s: s["attempts"]["1"].update(attempt=1.0), "exact int"),
+        (
+            lambda s: s["authorizations"].append(
+                {"attempt": True, "actor": "o", "reason": "r", "authorized_at": "t"}
+            ),
+            "attempt must be an int",
+        ),
+        (
+            lambda s: s["history"].append(
+                {"event": "closed", "at": "t", "reason": "r", "attempt": True}
+            ),
+            "attempt must be an int or null",
+        ),
+    ],
+)
+def test_status_store_rejects_bool_and_float_for_int_fields(
+    tmp_path: Path, mutate, match: str
+) -> None:
+    status = _valid_status_document()
+    mutate(status)
+    path = tmp_path / "request_status.json"
+    path.write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+    with pytest.raises(LifecycleError, match=match) as excinfo:
+        lifecycle.load_status(tmp_path)
+    message = str(excinfo.value)
+    assert "\n" not in message  # bounded single line
+    assert len(message) <= 400
+
+
 def test_status_store_refuses_nonfinite_on_write(tmp_path: Path) -> None:
     status = _valid_status_document()
     status["close_note"] = float("nan")
@@ -274,6 +311,45 @@ def test_seal_format_and_exclusive_creation(tmp_path: Path, monkeypatch: pytest.
     with pytest.raises(LifecycleError, match="never overwritten"):
         lifecycle.write_seal(attempt_dir, seal)
     assert _seal(attempt_dir) == seal
+
+
+def _valid_seal_document():
+    return {
+        "schema_version": 1,
+        "request_id": REQUEST_ID,
+        "attempt": 1,
+        "sealed_at": "2026-12-17T00:00:00Z",
+        "outcome": "pass-to-architect",
+        "terminal": True,
+        "record_sha256": "a" * 64,
+        "payload_sha256": "b" * 64,
+        "record_path": "attempt-1/attempt_record.json",
+    }
+
+
+def test_seal_rejects_bool_and_float_for_int_fields(tmp_path: Path) -> None:
+    attempt_dir = tmp_path / "attempt-1"
+    attempt_dir.mkdir()
+    path = attempt_dir / "attempt_seal.json"
+    seal = _valid_seal_document()
+    path.write_text(json.dumps(seal, indent=2) + "\n", encoding="utf-8")
+    assert lifecycle.read_seal(attempt_dir) == seal  # exact ints still load
+    # bool (subclass of int) and float 1.0 must both be REJECTED
+    for field, bad in (
+        ("schema_version", True),
+        ("schema_version", 1.0),
+        ("attempt", True),
+        ("attempt", 1.0),
+    ):
+        mutated = dict(seal)
+        mutated[field] = bad
+        path.write_text(json.dumps(mutated, indent=2) + "\n", encoding="utf-8")
+        with pytest.raises(LifecycleError) as excinfo:
+            lifecycle.read_seal(attempt_dir)
+        message = str(excinfo.value)
+        assert field in message
+        assert "\n" not in message  # bounded single line
+        assert len(message) <= 400
 
 
 def test_corrupt_seal_is_an_integrity_error(tmp_path: Path) -> None:
@@ -339,6 +415,51 @@ def test_replay_self_heals_a_missing_status(tmp_path: Path, monkeypatch: pytest.
     assert status["status"] == "closed"
     assert status["close_reason"] == "terminal:pass-to-architect"
     assert status["attempts"]["1"]["record_sha256"] == _seal(first.attempt_dir)["record_sha256"]
+
+
+def test_replay_does_not_rewrite_a_current_status_across_a_clock_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # L4: an identical-payload replay must not even touch an already-current
+    # request_status.json — no updated_at bump, byte-identical — even when the
+    # clock has moved far past the first run. Self-heal still writes.
+    harness = cw._Harness(tmp_path, monkeypatch, _terminal_spec())
+    request = cw._criteria_request()
+    first = _run_lifecycle(harness, request)
+    request_dir = first.request_dir
+    attempt_dir = first.attempt_dir
+    status_path = request_dir / "request_status.json"
+    before = {
+        "record": (attempt_dir / "attempt_record.json").read_bytes(),
+        "seal": (attempt_dir / "attempt_seal.json").read_bytes(),
+        "status": status_path.read_bytes(),
+        "lessons": (request_dir / "lessons_learned.jsonl").read_bytes(),
+        "rail": (attempt_dir / "invocations.json").read_bytes(),
+    }
+
+    # replay with the clock far past the first run
+    monkeypatch.setattr(lifecycle.runner, "utc_now", lambda: "2099-01-01T00:00:00Z")
+    second = _run_lifecycle(harness, request)
+
+    assert second.replayed is True
+    assert second.record == first.record  # still returns the existing record
+    assert len(_stub_phases(harness)) == 4  # no new invocations
+    assert (attempt_dir / "attempt_record.json").read_bytes() == before["record"]
+    assert (attempt_dir / "attempt_seal.json").read_bytes() == before["seal"]
+    assert (request_dir / "lessons_learned.jsonl").read_bytes() == before["lessons"]
+    assert (attempt_dir / "invocations.json").read_bytes() == before["rail"]
+    assert status_path.read_bytes() == before["status"]  # no rewrite, no updated_at bump
+
+    # the self-heal path still writes (with the changed clock)
+    status_path.unlink()
+    monkeypatch.setattr(lifecycle.runner, "utc_now", lambda: "2099-01-02T00:00:00Z")
+    third = _run_lifecycle(harness, request)
+    assert third.replayed is True
+    status = _status(request_dir)
+    assert status["status"] == "closed"
+    assert status["close_reason"] == "terminal:pass-to-architect"
+    assert status["updated_at"] == "2099-01-02T00:00:00Z"
+    assert status["attempts"]["1"]["record_sha256"] == _seal(attempt_dir)["record_sha256"]
 
 
 def test_conflicting_payload_refused_no_mutation(
@@ -655,6 +776,56 @@ def test_abandon_refuses_a_terminal_closed_request(
     first = _run_lifecycle(harness, cw._criteria_request())
     with pytest.raises(LifecycleError, match="already closed"):
         lifecycle.abandon_request(first.request_dir, actor="owner", reason="r")
+
+
+def test_abandon_request_acquires_the_request_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # L4: the abandon load/validate/write runs under request_lock(request_dir);
+    # the dir/actor/reason validations still run BEFORE the lock.
+    harness = cw._Harness(tmp_path, monkeypatch, _refine_spec())
+    first = _run_lifecycle(harness, cw._criteria_request())
+    request_dir = first.request_dir
+    assert _status(request_dir)["status"] == "open"
+
+    acquired: list = []
+    real_lock = lifecycle.request_lock
+
+    class SpyLock:
+        def __init__(self, *args, **kwargs):
+            acquired.append(args[0] if args else kwargs["request_dir"])
+            self._inner = real_lock(*args, **kwargs)
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, *exc_info):
+            return self._inner.__exit__(*exc_info)
+
+    monkeypatch.setattr(lifecycle, "request_lock", SpyLock)
+    # pre-lock validations: bounded errors without touching the lock
+    with pytest.raises(LifecycleError, match="not found"):
+        lifecycle.abandon_request(tmp_path / "missing", actor="owner", reason="r")
+    assert acquired == []
+    with pytest.raises(LifecycleError, match="actor"):
+        lifecycle.abandon_request(request_dir, actor="", reason="r")
+    assert acquired == []
+    # a valid abandon runs under the lock and is unchanged
+    note = lifecycle.abandon_request(request_dir, actor="owner", reason="under lock")
+    assert "abandoned" in note
+    assert acquired == [request_dir]
+    status = _status(request_dir)
+    assert status["status"] == "closed"
+    assert status["close_reason"] == "abandoned"
+    assert status["closed_by_actor"] == "owner"
+    assert status["close_note"] == "under lock"
+    # the already-closed refusal also runs under the lock, with no mutation
+    acquired.clear()
+    status_bytes = (request_dir / "request_status.json").read_bytes()
+    with pytest.raises(LifecycleError, match="already closed"):
+        lifecycle.abandon_request(request_dir, actor="owner", reason="again")
+    assert acquired == [request_dir]
+    assert (request_dir / "request_status.json").read_bytes() == status_bytes
 
 
 # ------------------------------------------------------------ L6: CLI
