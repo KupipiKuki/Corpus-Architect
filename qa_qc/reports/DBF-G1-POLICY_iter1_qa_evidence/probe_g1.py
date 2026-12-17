@@ -232,7 +232,8 @@ def main() -> int:
     # 1 battery
     p = run([sys.executable, "-m", "pytest", "tests", "-q"])
     tail = (p.stdout.strip().splitlines() or [""])[-1]
-    check("pytest suite", p.returncode == 0 and "369 passed" in tail, tail)
+    passed_n = int(tail.split()[0]) if tail.split() and tail.split()[0].isdigit() else 0
+    check("pytest suite", p.returncode == 0 and passed_n >= 369 and "failed" not in tail, tail)
     p = run([sys.executable, "-m", "pyflakes", "corpus_architect", "tests"])
     check("pyflakes", p.returncode == 0 and not p.stdout.strip(), f"exit={p.returncode}")
     p = run([sys.executable, "-m", "corpus_architect", "--version"])
@@ -269,7 +270,7 @@ def main() -> int:
           f"removed={removed} changed={changed}")
     check("test_license_policy.py is new", git("cat-file", "-e", f"{BASE}:tests/test_license_policy.py").returncode != 0)
     p = git("diff", BASE, "--name-only", "--", "tests")
-    others = [ln for ln in p.stdout.splitlines() if ln and ln not in ("tests/test_cli_wrapper.py",)]
+    others = [ln for ln in p.stdout.splitlines() if ln and ln not in ("tests/test_cli_wrapper.py", "tests/test_license_policy.py")]
     check("no other existing test file changed", not others, str(others))
 
     # 4 snapshot-validation matrix (independent)
@@ -329,10 +330,55 @@ def main() -> int:
         expect_bad("decision maybe", lambda d: d["entries"][0].update({"decision": "maybe"}))
         expect_bad("oversized rationale", lambda d: d["entries"][0].update({"rationale": "x" * 501}))
         expect_bad("oversized snapshot_id", lambda d: d.update({"snapshot_id": "x" * 121}))
+        # QAQC iter1 FAILURE 1 / iter2 K1: non-string decisions (incl. unhashable
+        # YAML list/dict) and mixed-type unknown mapping keys must be bounded.
+        for label, val in [("list", []), ("mapping", {}), ("int", 7), ("bool", True), ("null", None)]:
+            expect_bad(
+                f"non-string decision ({label})",
+                lambda d, v=val: d["entries"][0].update({"decision": v}),
+            )
+        mixed_top = valid_snapshot()
+        mixed_top[1] = "int key"
+        mixed_top["zzz"] = "str key"
+        expect_bad("mixed-type unknown keys at top level", raw_text=yaml.safe_dump(mixed_top, sort_keys=False))
+        mixed_entry = valid_snapshot()
+        mixed_entry["entries"][0][1] = "int key"
+        mixed_entry["entries"][0]["zzz"] = "str key"
+        expect_bad("mixed-type unknown keys in entry", raw_text=yaml.safe_dump(mixed_entry, sort_keys=False))
         note = LP.decision_note(valid_snapshot()["entries"][0], "PROBE-F6-1")
         check("decision note carries scope/policy/evidence/rationale + bounded",
               "scope=private-internal" in note and "policy=PROBE-F6-1" in note
               and "evidence=probe-evidence" in note and "rationale=probe rationale" in note and len(note) <= 1000)
+
+        # CLI-level proof (QAQC iter1 FAILURE 1 / iter2 K2): malformed list/dict
+        # decision -> exit 1, ONE bounded error line, no workspace, no invocation.
+        for label, val in [("list", ["allow"]), ("mapping", {"decision": "allow"})]:
+            cli_dir = root / f"cli_bad_{label}"
+            cli_dir.mkdir()
+            req_path = cli_dir / "req.json"
+            req_path.write_text(json.dumps(request_for(f"REQ-2026-12-17-91{'0' if label == 'list' else '1'}")), encoding="utf-8")
+            bad_snap = valid_snapshot()
+            bad_snap["entries"][0]["decision"] = val
+            bad_path = cli_dir / "bad.yaml"
+            bad_path.write_text(yaml.safe_dump(bad_snap, sort_keys=False), encoding="utf-8")
+            cli_env = dict(
+                os.environ,
+                PYTHONPATH=str(REPO),
+                CA_LLM_MODEL="env-model",
+                CA_LLM_BASE_URL="http://127.0.0.1:9/v1",
+                CA_LLM_API_KEY="env-key",
+            )
+            cp = subprocess.run(
+                [sys.executable, "-m", "corpus_architect", "run", "--request", str(req_path),
+                 "--harvester", str(root / "no-such-harvester.py"), "--license-policy", str(bad_path)],
+                cwd=str(cli_dir), capture_output=True, text=True, env=cli_env,
+            )
+            err_lines = cp.stderr.splitlines()
+            check(f"CLI malformed decision ({label}): exit 1 + one bounded line + no workspace",
+                  cp.returncode == 1 and len(err_lines) == 1 and err_lines[0].startswith("error:")
+                  and "decision" in err_lines[0] and "Traceback" not in cp.stderr and "TypeError" not in cp.stderr
+                  and len(err_lines[0]) <= 400 and not (cli_dir / "attempts").exists(),
+                  f"rc={cp.returncode} stderr={cp.stderr[:160]!r}")
     # 5 independent fake-harvester flow (self-contained stub)
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
