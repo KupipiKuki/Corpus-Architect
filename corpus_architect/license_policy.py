@@ -141,7 +141,7 @@ def _validate_snapshot(data: Any) -> dict[str, Any]:
                 f"{', '.join(SNAPSHOT_TOP_KEYS)}"
             )
         )
-    unknown = sorted(set(data) - set(SNAPSHOT_TOP_KEYS))
+    unknown = sorted(set(data) - set(SNAPSHOT_TOP_KEYS), key=str)
     if unknown:
         raise LicensePolicyError(
             _bound(f"license policy snapshot: unknown top-level key(s): {unknown}")
@@ -179,7 +179,7 @@ def _validate_snapshot(data: Any) -> dict[str, Any]:
             raise LicensePolicyError(
                 _bound(f"license policy snapshot: {where} must be a mapping")
             )
-        unknown = sorted(set(entry) - set(ENTRY_KEYS))
+        unknown = sorted(set(entry) - set(ENTRY_KEYS), key=str)
         if unknown:
             raise LicensePolicyError(
                 _bound(f"license policy snapshot: {where} unknown key(s): {unknown}")
@@ -200,7 +200,9 @@ def _validate_snapshot(data: Any) -> dict[str, Any]:
                     f"wildcard/prefix/sentinel), got {revision!r}"
                 )
             )
-        if entry["decision"] not in DECISIONS:
+        # Type first: an unhashable YAML list/dict decision would otherwise
+        # raise a raw TypeError on the DECISIONS membership test.
+        if not isinstance(entry["decision"], str) or entry["decision"] not in DECISIONS:
             raise LicensePolicyError(
                 _bound(
                     f"license policy snapshot: {where}.decision must be one of "

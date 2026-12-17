@@ -232,6 +232,52 @@ def test_snapshot_validation_rejects_violations(tmp_path: Path, mutate, match) -
     assert "\n" not in str(excinfo.value)  # bounded single-line operator message
 
 
+@pytest.mark.parametrize(
+    "decision",
+    [[], {}, 7, True, None],
+    ids=["list", "mapping", "int", "bool", "null"],
+)
+def test_snapshot_rejects_non_string_decision_types(
+    tmp_path: Path, decision
+) -> None:
+    # QAQC iter1 FAILURE 1: a malformed non-string decision (including the
+    # unhashable YAML list/mapping) must raise the bounded LicensePolicyError
+    # naming entries[i].decision — never a raw TypeError/traceback.
+    path = _write_snapshot(tmp_path, _snapshot([_entry(decision=decision)]))
+    with pytest.raises(LicensePolicyError, match=r"decision") as excinfo:
+        license_policy.load_policy_snapshot(path)
+    message = str(excinfo.value)
+    assert "\n" not in message
+    assert "TypeError" not in message
+    assert "allow" in message  # the allowed values are named
+
+
+def test_snapshot_rejects_mixed_type_unknown_keys_top_level(tmp_path: Path) -> None:
+    # Mixed non-string YAML mapping keys must never crash the unknown-key
+    # sort; the bounded error still names the unknown keys.
+    snapshot = _snapshot()
+    snapshot[1] = "int key"
+    snapshot["zzz"] = "str key"
+    path = _write_snapshot(tmp_path, snapshot)
+    with pytest.raises(LicensePolicyError, match="unknown top-level key") as excinfo:
+        license_policy.load_policy_snapshot(path)
+    message = str(excinfo.value)
+    assert "\n" not in message and "TypeError" not in message
+    assert "zzz" in message
+
+
+def test_snapshot_rejects_mixed_type_unknown_keys_in_entry(tmp_path: Path) -> None:
+    snapshot = _snapshot([_entry()])
+    snapshot["entries"][0][1] = "int key"
+    snapshot["entries"][0]["zzz"] = "str key"
+    path = _write_snapshot(tmp_path, snapshot)
+    with pytest.raises(LicensePolicyError, match="unknown key") as excinfo:
+        license_policy.load_policy_snapshot(path)
+    message = str(excinfo.value)
+    assert "\n" not in message and "TypeError" not in message
+    assert "entries[0]" in message and "zzz" in message
+
+
 def test_decision_note_is_deterministic_and_bounded() -> None:
     note = license_policy.decision_note(_entry(), SNAPSHOT_ID)
     assert note == (
@@ -621,6 +667,30 @@ def test_cli_run_validates_snapshot_before_any_invocation(
     assert "Traceback" not in err and err.count("\n") == 1
     assert harness.phases() == []  # no Harvester invocation
     assert not (harness.root / "attempts").exists()  # no workspace
+
+
+@pytest.mark.parametrize("decision", [[], {}], ids=["list", "mapping"])
+def test_cli_run_rejects_malformed_decision_before_any_invocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, decision
+) -> None:
+    # QAQC iter1 FAILURE 1 at the CLI level: an unhashable list/dict
+    # decision snapshot must exit 1 with ONE bounded error line (never a
+    # raw TypeError traceback), before any Harvester invocation, and must
+    # not create a workspace/attempt dir.
+    harness = cw._Harness(tmp_path, monkeypatch, _policy_spec([_contributor()]))
+    request_path = harness.root / "req.json"
+    request_path.write_text(json.dumps(cw._criteria_request()), encoding="utf-8")
+    bad = _write_snapshot(harness.root, _snapshot([_entry(decision=decision)]))
+    assert cli.main([
+        "run", "--request", str(request_path), "--harvester", str(harness.stub),
+        "--license-policy", str(bad),
+    ]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "decision" in err
+    assert "Traceback" not in err and "TypeError" not in err
+    assert err.count("\n") == 1 and len(err) <= 400
+    assert harness.phases() == []  # no Harvester invocation
+    assert not (harness.root / "attempts").exists()  # no workspace/attempt dir
 
 
 def test_cli_run_missing_policy_file_is_a_bounded_error(
