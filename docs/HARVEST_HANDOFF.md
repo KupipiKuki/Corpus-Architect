@@ -167,6 +167,15 @@ The harvester writes everything under `output_dir`. What comes back:
 The **manifest plus provenance sidecars are the QAQC input.** A verdict should
 be derivable from them plus the staged records, without re-reading the source.
 
+### Companion skill evidence
+
+Run `corpus-architect inspect-skill --packet <directory>` to inspect an NCM
+skill candidate packet alongside an acquisition request. The command verifies
+the candidate file and compares each row with its manifest evidence. Its
+`pending_corpus_review` report carries the example's source and validation
+status for the reviewer. The harvest request and its export evidence remain
+the acquisition path for upstream datasets.
+
 ## 4. Acceptance → QAQC protocol
 
 `acceptance` in the request is a *machine-checkable* assertion set. The harvester

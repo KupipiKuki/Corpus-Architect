@@ -5,6 +5,7 @@
                          [--judge-config judge.yaml] [--judge-seed N]
                          [--actor ACTOR] [--authorize-attempt REASON]
     corpus-architect validate --request REQ.json
+    corpus-architect inspect-skill --packet DIR
     corpus-architect lessons --request-dir DIR [--format md|json]
     corpus-architect status --request-dir DIR [--format md|json]
     corpus-architect abandon --request-dir DIR --actor ACTOR --reason REASON
@@ -31,12 +32,15 @@ nothing. Reference only: it never changes category selection.
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 import sys
 from typing import Sequence
 
 from . import __version__, feedback, judge, lifecycle
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
+from .skill_packet import inspect_skill_packet
 from .license_policy import load_policy_snapshot
 from .loop import run_attempt
 from .request import load_request
@@ -98,6 +102,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     validate_parser.add_argument("--request", required=True, help="path to the harvest_request JSON")
 
+    skill_parser = subparsers.add_parser("inspect-skill", help="inspect staged skill evidence")
+    skill_parser.add_argument("--packet", type=Path, required=True, help="staged skill packet directory")
+
     lessons_parser = subparsers.add_parser(
         "lessons",
         help="print a read-only reference summary of a request's lessons_learned.jsonl (CA-V2-FEEDBACK)",
@@ -158,6 +165,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "inspect-skill":
+            print(json.dumps(inspect_skill_packet(args.packet), indent=2))
+            return 0
         if args.command == "lessons":
             # CA-V2-FEEDBACK: the read-only reference digest — handled BEFORE
             # load_request: no harvester, no LLM, no request validation, no
