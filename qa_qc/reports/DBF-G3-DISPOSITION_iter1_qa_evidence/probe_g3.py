@@ -127,10 +127,18 @@ def main() -> int:
     docs_changed = sorted(ln for ln in p.stdout.splitlines() if ln.strip())
     check("fences: ONLY docs/HARVEST_HANDOFF.md changed under docs", docs_changed == ["docs/HARVEST_HANDOFF.md"],
           str(docs_changed))
-    p = git("diff", BASE, "--name-only")
-    tracked_changed = sorted(ln for ln in p.stdout.splitlines() if ln.strip())
-    check("scope: tracked modified set == expected (new files untracked)",
-          tracked_changed == sorted(CHANGED), str(tracked_changed))
+    p = git("status", "--porcelain", "-uall")
+    status_lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
+    modified_wt = sorted(ln[3:] for ln in status_lines if ln[:2].strip() == "M")
+    untracked_wt = sorted(ln[3:] for ln in status_lines if ln.startswith("??"))
+    expected_core_new = {"corpus_architect/disposition.py", "tests/test_disposition.py"}
+    core_untracked = [x for x in untracked_wt if x in expected_core_new]
+    evidence_untracked = [x for x in untracked_wt if x.startswith("qa_qc/reports/DBF-G3-DISPOSITION_")]
+    check("scope: working-tree modified set == expected; only task files + G3 evidence untracked",
+          modified_wt == sorted(CHANGED)
+          and sorted(core_untracked) == sorted(expected_core_new)
+          and len(core_untracked) + len(evidence_untracked) == len(untracked_wt),
+          f"modified={modified_wt} untracked={untracked_wt}")
     p = git("diff", BASE, "--name-only", "--", "tests")
     tests_changed = [ln for ln in p.stdout.splitlines() if ln.strip()]
     check("test integrity: no existing test file modified (test_disposition.py is new)",
