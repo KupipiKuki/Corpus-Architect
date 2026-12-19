@@ -49,3 +49,10 @@ class LifecycleError(CorpusArchitectError):
     """The request lifecycle layer failed: invalid/unreadable request status,
     a conflicting payload or sealed-record integrity fault, a lock timeout,
     or a missing caller authorization (G2, design DATABASE_FINALIZATION §4)."""
+
+
+class DispositionError(CorpusArchitectError):
+    """The architect disposition layer failed: an unsealed/corrupt/tampered
+    sealed attempt, a decision outside rule (f), a conflicting or corrupt
+    existing disposition, or an untieable frozen package (G3,
+    design DESIGN_G3_G5_FINALIZATION §1)."""

@@ -291,6 +291,18 @@ where testable:
   coherent only with `return-for-archival`, since a submission with nothing to
   route downstream records an approval of no data. Pinned by
   `test_submit_rules_name_at_least_one_approved_dataset`.
+  DBF-G3-DISPOSITION (CA v0.10.0): the ruling is recorded by
+  `corpus-architect decide` under the per-request lock. The sealed
+  `attempt_record.json` and `attempt_seal.json` **stay immutable** — the CA
+  never rewrites them — and the ruling persists as the CA-owned sidecar
+  `<attempt_dir>/architect_decision.json`, the byte-identical outbox transport
+  envelope `<outbox>/<disposition_id>.json` (default outbox
+  `<request_dir>/dispositions/`) and the acknowledgement receipt
+  `<attempt_dir>/architect_decision.ack.json`. Before anything is written the
+  composed record `{**record, "architect_decision": ...}` is validated against
+  this schema (the `architect_decision` property) and rule (f); an identical
+  replay is zero-write and a conflicting ruling is refused with nothing
+  mutated.
 
 ## 5. Operational constraints (measured, not assumed)
 
@@ -423,6 +435,23 @@ on whether data is good is stored against the request that produced it.** Since
 2026-12-11 it additionally stores the confidence measure, the per-criterion
 results, and the per-dataset approvals (`CONTRACT.md` §9d) — the Dataset
 Historian reads approvals from here instead of re-deriving them.
+
+**Disposition note (DBF-G3-DISPOSITION).** Once the attempt is sealed (G2) the
+record above is immutable: the architect's ruling shown in the example is
+**never written back into `attempt_record.json`**. `corpus-architect decide
+--request-dir DIR --attempt N --decision submit|return-for-archival --actor
+ACTOR [--reason TEXT] [--outbox DIR] [--format md|json]` validates the sealed
+attempt (the record bytes hash to the seal's `record_sha256`,
+`payload_sha256(record.handoff)` matches the seal, `outcome ==
+"pass-to-architect"`, rule (f)) and validates the composed record against the
+existing schema, then records the ruling as the immutable sidecar
+`<attempt_dir>/architect_decision.json` — correlated to the sealed record, the
+seal and the frozen package (`manifest` / `export_report` / `protocol` pins,
+plus optional license receipt/snapshot pins) — together with the outbox
+transport envelope `<outbox>/<disposition_id>.json` (byte-identical) and the
+acknowledgement receipt `<attempt_dir>/architect_decision.ack.json`. The
+sidecar, envelope and ack are the authoritative disposition artifacts; replays
+are idempotent and conflicts are refused, never overwritten.
 
 ## 7. Open points
 

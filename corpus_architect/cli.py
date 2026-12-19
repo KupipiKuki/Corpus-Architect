@@ -9,6 +9,9 @@
     corpus-architect lessons --request-dir DIR [--format md|json]
     corpus-architect status --request-dir DIR [--format md|json]
     corpus-architect abandon --request-dir DIR --actor ACTOR --reason REASON
+    corpus-architect decide --request-dir DIR --attempt N --decision
+                           submit|return-for-archival --actor ACTOR
+                           [--reason TEXT] [--outbox DIR] [--format md|json]
     corpus-architect reconcile --request-dir DIR --harvester PATH
                                [--adopt-legacy]
                                [--close-local-markers --actor ACTOR --reason REASON]
@@ -27,6 +30,14 @@ CA-V2-FEEDBACK: `lessons` is the read-only, reference-first digest of a
 request's lessons_learned.jsonl — handled BEFORE load_request (no
 harvester, no LLM, no request validation), printed to stdout, writing
 nothing. Reference only: it never changes category selection.
+
+DBF-G3-DISPOSITION: `decide` persists the Project Architect's disposition on
+a sealed pass-to-architect attempt as the immutable
+<attempt_dir>/architect_decision.json sidecar, the byte-identical outbox
+transport envelope and the acknowledgement receipt — handled BEFORE
+load_request (no harvester, no LLM, no request validation). The sealed
+attempt_record.json/attempt_seal.json are never written; replays are
+idempotent and conflicting rulings are refused with nothing mutated.
 """
 
 from __future__ import annotations
@@ -37,7 +48,7 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
-from . import __version__, feedback, judge, lifecycle
+from . import __version__, disposition, feedback, judge, lifecycle
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
 from .skill_packet import inspect_skill_packet
@@ -135,6 +146,36 @@ def build_parser() -> argparse.ArgumentParser:
     abandon_parser.add_argument("--actor", required=True, help="who is abandoning the request")
     abandon_parser.add_argument("--reason", required=True, help="why the request is abandoned")
 
+    decide_parser = subparsers.add_parser(
+        "decide",
+        help="record the Project Architect's disposition (submit | return-for-archival) on a "
+        "sealed attempt as an immutable sidecar + outbox envelope + ack (G3)",
+    )
+    decide_parser.add_argument("--request-dir", required=True, help="request directory")
+    decide_parser.add_argument(
+        "--attempt", type=int, required=True, help="the sealed attempt number to rule on"
+    )
+    decide_parser.add_argument(
+        "--decision",
+        required=True,
+        metavar="{submit,return-for-archival}",
+        help="the disposition (validated against rule (f); a bad value is a bounded error)",
+    )
+    decide_parser.add_argument(
+        "--actor", required=True, help="the Project Architect identity recording the ruling"
+    )
+    decide_parser.add_argument(
+        "--reason", default=None, help="optional non-empty reason (bounded by 1000 chars)"
+    )
+    decide_parser.add_argument(
+        "--outbox",
+        default=None,
+        help=f"transport outbox dir (default: <request-dir>/{disposition.OUTBOX_DIRNAME})",
+    )
+    decide_parser.add_argument(
+        "--format", choices=("md", "json"), default="md", help="output format (default: md)"
+    )
+
     reconcile_parser = subparsers.add_parser(
         "reconcile",
         help="reconcile the request lifecycle with the Harvester's attempt-local tombstones "
@@ -190,6 +231,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "abandon":
             print(lifecycle.abandon_request(args.request_dir, actor=args.actor, reason=args.reason), end="")
+            return 0
+        if args.command == "decide":
+            # DBF-G3-DISPOSITION: the disposition surface — handled BEFORE
+            # load_request: no harvester, no LLM, no request validation.
+            result = disposition.decide(
+                args.request_dir,
+                args.attempt,
+                args.decision,
+                actor=args.actor,
+                reason=args.reason,
+                outbox_dir=args.outbox,
+            )
+            print(disposition.render(result, fmt=args.format), end="")
             return 0
         if args.command == "reconcile":
             receipt_path = lifecycle.reconcile(
