@@ -15,6 +15,11 @@
     corpus-architect reconcile --request-dir DIR --harvester PATH
                                [--adopt-legacy]
                                [--close-local-markers --actor ACTOR --reason REASON]
+    corpus-architect evidence --request-dir DIR [--attempt N] [--verify]
+                              [--format md|json]
+    corpus-architect backup --request-dir DIR --attempt N --out DIR
+                            [--format md|json]
+    corpus-architect restore --backup DIR --target DIR [--format md|json]
 
 Exit codes: 0 success; 1 a bounded operator error (invalid request,
 unresolved llm/judge config, non-distinct judge endpoint, missing
@@ -38,6 +43,16 @@ transport envelope and the acknowledgement receipt — handled BEFORE
 load_request (no harvester, no LLM, no request validation). The sealed
 attempt_record.json/attempt_seal.json are never written; replays are
 idempotent and conflicting rulings are refused with nothing mutated.
+
+DBF-G5-EVIDENCE: `evidence`/`backup`/`restore` are handled BEFORE
+load_request too (no harvester, no LLM, no request validation). `evidence`
+freezes/verifies the frozen evidence manifest of sealed attempts (freeze
+under the G2 request lock; `--verify` read-only); `backup` copies the
+attempt's Harvester state DB + output generation + frozen evidence into a
+manifest-verified bundle (quiescent: the Harvester run lock must be
+absent); `restore` verifies every bundle hash/pin before any write and
+restores DB + output generation together. No SQLite access anywhere —
+byte-copy only (docs/OPERATING_EVIDENCE_ROLLBACK.md).
 """
 
 from __future__ import annotations
@@ -48,7 +63,7 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
-from . import __version__, disposition, feedback, judge, lifecycle
+from . import __version__, disposition, evidence, feedback, judge, lifecycle
 from .configgen import resolve_llm
 from .errors import CorpusArchitectError
 from .skill_packet import inspect_skill_packet
@@ -200,6 +215,54 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reconcile_parser.add_argument("--actor", default=None, help="who is closing the local markers")
     reconcile_parser.add_argument("--reason", default=None, help="why the local markers are closed")
+
+    evidence_parser = subparsers.add_parser(
+        "evidence",
+        help="freeze (or verify with --verify) the frozen evidence manifest of sealed attempts (G5)",
+    )
+    evidence_parser.add_argument("--request-dir", required=True, help="request directory")
+    evidence_parser.add_argument(
+        "--attempt",
+        type=int,
+        default=None,
+        help="attempt number (default: every sealed attempt, sorted; error when there are none)",
+    )
+    evidence_parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="read-only verification of the existing manifest (recomputes every artifact "
+        "hash; no lock, no writes)",
+    )
+    evidence_parser.add_argument(
+        "--format", choices=("md", "json"), default="md", help="output format (default: md)"
+    )
+
+    backup_parser = subparsers.add_parser(
+        "backup",
+        help="quiescent byte-copy bundle of the state DB + output generation + frozen "
+        "evidence (G5; requires a frozen evidence manifest)",
+    )
+    backup_parser.add_argument("--request-dir", required=True, help="request directory")
+    backup_parser.add_argument("--attempt", type=int, required=True, help="the sealed attempt number")
+    backup_parser.add_argument(
+        "--out", required=True, help="bundle output dir (must not exist or be an empty directory)"
+    )
+    backup_parser.add_argument(
+        "--format", choices=("md", "json"), default="md", help="output format (default: md)"
+    )
+
+    restore_parser = subparsers.add_parser(
+        "restore",
+        help="verify a backup bundle fully, then restore the DB + output generation "
+        "together into the target (G5)",
+    )
+    restore_parser.add_argument("--backup", required=True, help="the backup bundle directory")
+    restore_parser.add_argument(
+        "--target", required=True, help="restore target dir (must not exist or be an empty directory)"
+    )
+    restore_parser.add_argument(
+        "--format", choices=("md", "json"), default="md", help="output format (default: md)"
+    )
     return parser
 
 
@@ -255,6 +318,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reason=args.reason,
             )
             print(f"reconciliation receipt: {receipt_path}")
+            return 0
+        if args.command == "evidence":
+            # DBF-G5-EVIDENCE (V3): the frozen-evidence surface — handled
+            # BEFORE load_request: no harvester, no LLM, no request
+            # validation. Freeze runs under the G2 request lock; --verify
+            # is read-only (bounded errors + exit 1).
+            print(
+                evidence.evidence_command(
+                    args.request_dir, args.attempt, verify=args.verify, fmt=args.format
+                ),
+                end="",
+            )
+            return 0
+        if args.command == "backup":
+            # DBF-G5-EVIDENCE (V4): the quiescent DB + output generation +
+            # frozen evidence bundle — BEFORE load_request, under the G2
+            # request lock, byte-copy only, source never modified.
+            print(evidence.backup_command(args.request_dir, args.attempt, args.out, fmt=args.format), end="")
+            return 0
+        if args.command == "restore":
+            # DBF-G5-EVIDENCE (V5): verify-then-restore — every bundle hash
+            # and pin is verified BEFORE any write; a failure leaves the
+            # target untouched.
+            print(evidence.restore_command(args.backup, args.target, fmt=args.format), end="")
             return 0
         request = load_request(args.request)
         if args.command == "validate":

@@ -56,3 +56,11 @@ class DispositionError(CorpusArchitectError):
     sealed attempt, a decision outside rule (f), a conflicting or corrupt
     existing disposition, or an untieable frozen package (G3,
     design DESIGN_G3_G5_FINALIZATION §1)."""
+
+
+class EvidenceError(CorpusArchitectError):
+    """The evidence/backup/restore layer failed: an unsealed or corrupt
+    attempt, an unredactable generated config, a tampered/stale/missing
+    frozen evidence manifest, a non-quiescent or incomplete backup source,
+    or a bundle that failed strict verification before restore (G5,
+    design DESIGN_G3_G5_FINALIZATION §3)."""

@@ -912,10 +912,10 @@ def test_end_to_end_trace_two_attempts(tmp_path, monkeypatch, capsys) -> None:
 
 
 def test_version_pin() -> None:
-    assert __version__ == "0.10.0"
+    assert __version__ == "0.11.0"
     with (REPO_ROOT / "pyproject.toml").open("rb") as fh:
         declared = tomllib.load(fh)["project"]["version"]
-    assert declared == "0.10.0" == __version__
+    assert declared == "0.11.0" == __version__
 
 
 def test_handoff_doc_documents_disposition() -> None:

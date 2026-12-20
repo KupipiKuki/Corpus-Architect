@@ -45,6 +45,8 @@ ACTION_LEVERS = frozenset(
         "--retire-source",
         "--defer-source",
         "--duplicate-report",
+        "--release-build",
+        "--release-gate",
     }
 )
 

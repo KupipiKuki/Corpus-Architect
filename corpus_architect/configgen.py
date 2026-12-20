@@ -22,7 +22,7 @@ from typing import Any, Mapping
 
 import yaml
 
-from .errors import LlmConfigError
+from .errors import CorpusArchitectError, LlmConfigError
 
 # Mirror of the harvester's accepted config surface (reference, read-only).
 CONFIG_TOP_LEVEL_KEYS = frozenset({"harvester", "categories"})
@@ -111,7 +111,55 @@ def _dump_yaml(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(
         yaml.safe_dump(payload, sort_keys=False, default_flow_style=False, allow_unicode=True),
         encoding="utf-8",
+        newline="\n",
     )
+
+
+def redact_config_api_key(path: Path | str) -> bool:
+    """DBF-G5-EVIDENCE (V1): redact ``harvester.local_llm.api_key`` to ``""``
+    in the generated config, keeping model/base_url and every other
+    key/value intact; atomic UTF-8/LF rewrite. Returns whether the file was
+    changed; a MISSING file is a no-op (False). An unreadable/unparseable
+    config raises a bounded CorpusArchitectError — the loop's ``finally``
+    guards so a redaction fault never masks the in-flight attempt
+    exception, and the strict redaction check is the evidence freeze (V2).
+    """
+    path = Path(path)
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CorpusArchitectError(_bound(f"generated config could not be read for redaction: {exc}")) from exc
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise CorpusArchitectError(
+            _bound(f"generated config is not parseable YAML, redaction refused: {exc}")
+        ) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("harvester"), dict):
+        raise CorpusArchitectError("generated config redaction refused: harvester mapping missing")
+    local_llm = data["harvester"].get("local_llm")
+    if not isinstance(local_llm, dict):
+        raise CorpusArchitectError("generated config redaction refused: harvester.local_llm mapping missing")
+    api_key = local_llm.get("api_key")
+    if not isinstance(api_key, str) or api_key == "":
+        return False
+    local_llm["api_key"] = ""
+    payload = yaml.safe_dump(
+        data, sort_keys=False, default_flow_style=False, allow_unicode=True
+    ).encode("utf-8")
+    temp = path.with_name(path.name + ".redact.tmp")
+    try:
+        temp.write_bytes(payload)
+        os.replace(temp, path)
+    except OSError as exc:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise CorpusArchitectError(_bound(f"generated config redaction could not be written: {exc}")) from exc
+    return True
 
 
 def generate_configs(

@@ -32,7 +32,7 @@ from . import evaluate, refine, runner
 from . import judge as judge_module
 from . import license_policy as license_policy_module
 from . import lifecycle as lifecycle_module
-from .configgen import OUTPUT_DIRNAME, generate_configs
+from .configgen import CONFIG_FILENAME, OUTPUT_DIRNAME, generate_configs, redact_config_api_key
 from .errors import CorpusArchitectError, LicensePolicyError, RecordError, WorkspaceError
 from .lifecycle import TERMINAL_OUTCOMES  # the authoritative G2 definition
 from .request import validate_attempt_record
@@ -338,29 +338,88 @@ def run_attempt(
     # recovery / authorization before anything is written — a refused run
     # leaves no attempt dir behind.
     with lifecycle_module.request_lock(dirs.request_dir):
-        decision = lifecycle_module.pre_run_check(
-            request,
-            request_dir=dirs.request_dir,
-            attempt_dir=dirs.attempt_dir,
-            attempt=dirs.attempt,
-            harvester=harvester,
-            actor=actor,
-            authorize_attempt=authorize_attempt,
-            lessons_entry_builder=recovery_lessons_entry,
-        )
-        if decision is not None:
-            return AttemptResult(
-                record=decision.record,
-                attempt_dir=dirs.attempt_dir,
+        # DBF-G5-EVIDENCE (V1): the redaction also covers the G2
+        # replay/recovery returns — those paths return an attempt whose
+        # durable config was written by an EARLIER invocation, so a
+        # crash-left live key must not survive the replay.
+        try:
+            decision = lifecycle_module.pre_run_check(
+                request,
                 request_dir=dirs.request_dir,
-                rail=decision.rail,
-                replayed=decision.replayed,
+                attempt_dir=dirs.attempt_dir,
+                attempt=dirs.attempt,
+                harvester=harvester,
+                actor=actor,
+                authorize_attempt=authorize_attempt,
+                lessons_entry_builder=recovery_lessons_entry,
             )
-        _mkdir()
-        return _execute(True)
+            if decision is not None:
+                return AttemptResult(
+                    record=decision.record,
+                    attempt_dir=dirs.attempt_dir,
+                    request_dir=dirs.request_dir,
+                    rail=decision.rail,
+                    replayed=decision.replayed,
+                )
+            _mkdir()
+            return _execute(True)
+        finally:
+            _redact_config_after_attempt(dirs.attempt_dir)
+
+
+def _redact_config_after_attempt(attempt_dir: Path) -> None:
+    """DBF-G5-EVIDENCE (V1): redact the durable generated config's
+    ``local_llm.api_key`` on EVERY exit path of the attempt — normal
+    completion, a G1 policy block, an exception after config generation,
+    and the G2 replay/recovery returns. Best-effort by design: a redaction
+    fault (e.g. an unparseable crash-left config) must NEVER mask the
+    in-flight attempt exception; the strict redaction + verification is the
+    evidence freeze (V2), which refuses to hash an unredacted config it
+    cannot fix. A missing config is a no-op (nothing was generated)."""
+    try:
+        redact_config_api_key(attempt_dir / CONFIG_FILENAME)
+    except Exception:
+        pass  # never mask the in-flight exception; freeze enforces strictly
 
 
 def _execute_attempt(
+    request: Mapping[str, Any],
+    harvester: Path,
+    llm: Mapping[str, str],
+    dirs: _Dirs,
+    *,
+    backoff_s: float,
+    max_attempts: int,
+    judge: Mapping[str, str] | None,
+    judge_caller,
+    judge_seed: int,
+    license_policy: license_policy_module.PolicySnapshot | None,
+    lifecycle: bool,
+) -> AttemptResult:
+    """The attempt body wrapped in the DBF-G5-EVIDENCE (V1) redaction
+    finally: whatever the body does — normal success, a G1 policy block,
+    any exception after the config was generated — the durable
+    ``categories.yaml`` leaves this invocation with ``local_llm.api_key``
+    redacted to ``""`` (best-effort, never masking the original exception)."""
+    try:
+        return _execute_attempt_body(
+            request,
+            harvester,
+            llm,
+            dirs,
+            backoff_s=backoff_s,
+            max_attempts=max_attempts,
+            judge=judge,
+            judge_caller=judge_caller,
+            judge_seed=judge_seed,
+            license_policy=license_policy,
+            lifecycle=lifecycle,
+        )
+    finally:
+        _redact_config_after_attempt(dirs.attempt_dir)
+
+
+def _execute_attempt_body(
     request: Mapping[str, Any],
     harvester: Path,
     llm: Mapping[str, str],
