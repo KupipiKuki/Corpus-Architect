@@ -1,0 +1,18 @@
+{
+  "schema": "provenance.v2",
+  "dataset_id": "MatrixStudio/Codeforces-Python-Submissions",
+  "revision": "5e8f3f770e93aecd82fd7149dfe98fbb64e5395f",
+  "split": "train",
+  "split_role": "train",
+  "config": null,
+  "source_row_locator": "staging_line_index",
+  "rows_scanned": 63,
+  "records_staged": 16,
+  "quarantined_staged": 8,
+  "scan_truncated": true,
+  "transform_version": "0.10.0-exec1c",
+  "revision_pinned_preview": true,
+  "revision_pinned_bulk": true,
+  "written_at": "2026-12-20T19:07:07.089344+00:00",
+  "staging_sha256": "c1bfc92c19cdda15402205d4e5f09e7ee236b5ae783a5f7fe2679abf19d28d0a"
+}

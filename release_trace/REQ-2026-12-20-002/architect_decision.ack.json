@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "disposition_id": "DISP-REQ-2026-12-20-002-attempt-1",
+  "request_id": "REQ-2026-12-20-002",
+  "attempt": 1,
+  "decision": "submit",
+  "destination": "corpus/approved",
+  "actor": "project-architect-trace",
+  "record_sha256": "2acf33831b6bf374310b2ec5f92a5d58d7c1110bfdbd20788c89f60c8c4da428",
+  "payload_sha256": "649a5b87d5ffea4f9ee5494b2d10aaabe66db551db02a16e5cb50d9d3c1f485f",
+  "seal_sha256": "4279851e1f9702e37a33a5c6234e11cf2dab1f7f93dd1747e3771321c2228926",
+  "disposition_path": "attempts/REQ-2026-12-20-002/attempt-1/architect_decision.json",
+  "disposition_sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+  "envelope_path": "attempts/REQ-2026-12-20-002/dispositions/DISP-REQ-2026-12-20-002-attempt-1.json",
+  "envelope_sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+  "acknowledged_at": "2026-12-20T19:07:46Z",
+  "status": "acknowledged"
+}

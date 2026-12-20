@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "disposition_id": "DISP-REQ-2026-12-20-002-attempt-1",
+  "request_id": "REQ-2026-12-20-002",
+  "attempt": 1,
+  "actor": "project-architect-trace",
+  "decision": {
+    "decision": "submit",
+    "decided_at": "2026-12-20T19:07:46Z",
+    "reason": "Private/internal F6 F6-private-internal-2026-12-16 candidate accepted for release trace"
+  },
+  "outcome": "pass-to-architect",
+  "destination": "corpus/approved",
+  "record_sha256": "2acf33831b6bf374310b2ec5f92a5d58d7c1110bfdbd20788c89f60c8c4da428",
+  "payload_sha256": "649a5b87d5ffea4f9ee5494b2d10aaabe66db551db02a16e5cb50d9d3c1f485f",
+  "seal_sha256": "4279851e1f9702e37a33a5c6234e11cf2dab1f7f93dd1747e3771321c2228926",
+  "approved_datasets": [
+    "MatrixStudio/Codeforces-Python-Submissions"
+  ],
+  "contributors": [
+    {
+      "dataset_id": "MatrixStudio/Codeforces-Python-Submissions",
+      "category": "python",
+      "revision": "5e8f3f770e93aecd82fd7149dfe98fbb64e5395f",
+      "verdict": "ALLOWED",
+      "reason": "DECISION_ALLOW",
+      "rows": 16
+    }
+  ],
+  "package": {
+    "manifest": {
+      "path": "attempts/REQ-2026-12-20-002/attempt-1/harvested_datasets/harvest_manifest.json",
+      "sha256": "39f5a128b42ee49f8c1ab93683628c1248295c621ce0a3c4a5d0a46cc605a473"
+    },
+    "export_report": {
+      "path": "attempts/REQ-2026-12-20-002/attempt-1/harvested_datasets/export_gate_report.json",
+      "sha256": "7045d1fe41dbc7ce7b307a20bcaf8b0ff28fd070feb82004c117f7ba9e3e6ca6"
+    },
+    "protocol": {
+      "path": "attempts/REQ-2026-12-20-002/attempt-1/qaqc_protocol.md",
+      "sha256": "5a8f0e94dd9bd40b05d3b4466a2897fdcc9f7ba39e18c27d7e364e7434e14632"
+    },
+    "license_policy_receipt": {
+      "path": "attempt-1/license_policy_receipt.json",
+      "sha256": "feabe35f9cda9391a23a54cc07c7841543808875ff52178ae41b8819ab75dba2"
+    },
+    "license_policy_snapshot": {
+      "path": "attempt-1/license_policy.snapshot.yaml",
+      "sha256": "33a5e49a70f802981431c01d8aabf996a85c5152fb06e41ff71d392f0db31d5f"
+    }
+  },
+  "recorded_at": "2026-12-20T19:07:46Z"
+}

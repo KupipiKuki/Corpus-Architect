@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "destination_scope": "private-internal",
+  "categories": [
+    "python"
+  ],
+  "approved_contributors": [
+    {
+      "dataset_id": "MatrixStudio/Codeforces-Python-Submissions",
+      "category": "python",
+      "revision": "5e8f3f770e93aecd82fd7149dfe98fbb64e5395f",
+      "rows": 16
+    }
+  ],
+  "package_dir": "release_trace/REQ-2026-12-20-002/package",
+  "report_path": "release_trace/REQ-2026-12-20-002/release_gate_recheck_report.json"
+}

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-12-20T19:08:05.501637+00:00",
+  "harvester_version": "0.10.0-exec1c",
+  "destination_scope": "private-internal",
+  "categories": [
+    "python"
+  ],
+  "views": {
+    "python": {
+      "train.jsonl": {
+        "exists": true,
+        "rows": 14,
+        "sha256": "552005f2dfe4142fc8597db4bacf675f001f148219f27dcf83e2e12302311707",
+        "bytes": 67112
+      },
+      "eval.jsonl": {
+        "exists": true,
+        "rows": 2,
+        "sha256": "2a4538ada8413eb9e41ee9783cb689b9bfbaad4e710110f5ccd6ab1bc8fbfb47",
+        "bytes": 7100
+      }
+    }
+  },
+  "contributors": [
+    {
+      "dataset_id": "MatrixStudio/Codeforces-Python-Submissions",
+      "category": "python",
+      "revision": "5e8f3f770e93aecd82fd7149dfe98fbb64e5395f",
+      "rows": 16,
+      "views": [
+        "eval.jsonl",
+        "train.jsonl"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "harvested_datasets/python/eval.jsonl",
+      "sha256": "2a4538ada8413eb9e41ee9783cb689b9bfbaad4e710110f5ccd6ab1bc8fbfb47",
+      "bytes": 7100
+    },
+    {
+      "path": "harvested_datasets/python/staging/MatrixStudio_Codeforces-Python-Submissions__1de5bbc118@5e8f3f770e93aecd82fd7149dfe98fbb64e5395f.jsonl",
+      "sha256": "c1bfc92c19cdda15402205d4e5f09e7ee236b5ae783a5f7fe2679abf19d28d0a",
+      "bytes": 74228
+    },
+    {
+      "path": "harvested_datasets/python/staging/MatrixStudio_Codeforces-Python-Submissions__1de5bbc118@5e8f3f770e93aecd82fd7149dfe98fbb64e5395f.provenance.json",
+      "sha256": "712392eebd9c0e04577cf9dd6ae16599efe4079d420e94e18e1586ba0c04d15e",
+      "bytes": 625
+    },
+    {
+      "path": "harvested_datasets/python/train.jsonl",
+      "sha256": "552005f2dfe4142fc8597db4bacf675f001f148219f27dcf83e2e12302311707",
+      "bytes": 67112
+    },
+    {
+      "path": "harvester_state.db",
+      "sha256": "cf8e9123e02b633fed933f0478b16b1841b82c347e92671a7b6f91c5cb227db7",
+      "bytes": 102400
+    },
+    {
+      "path": "release_config.yaml",
+      "sha256": "634926eef12425466a1cda78e3f3a2174c0ccd2d6b9ca592db96577444e1cd36",
+      "bytes": 742
+    }
+  ]
+}

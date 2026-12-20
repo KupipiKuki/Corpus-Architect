@@ -1,0 +1,30 @@
+harvester:
+  top_k: 1
+  max_samples_per_dataset: 30
+  eval_holdout_ratio: 0.1
+  output_dir: C:/Git/Corpus Architect/release_trace/REQ-2026-12-20-002/package/harvested_datasets
+  state_db: C:/Git/Corpus Architect/release_trace/REQ-2026-12-20-002/package/harvester_state.db
+  license_allowlist:
+  - mit
+  - apache-2.0
+  - bsd-*
+  - cc-by
+  - cc-by-3.0
+  - cc-by-4.0
+  - cc-by-sa
+  - cc-by-sa-*
+  - cc0-*
+  - public-domain
+  - unlicense
+  - other
+  license_missing_policy: allow
+  local_llm:
+    model: unsloth/Qwen4-35B-A3B-GGUF:Q4_K_XL
+    base_url: http://192.168.1.138:9931/v1
+    api_key: ''
+categories:
+  python:
+    search_query: MatrixStudio Codeforces-Python-Submissions
+    modality: code
+    seq_len: 300
+    verifier: python_io_exec

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "corpus-architect-release-delivery-trace",
+  "request_id": "REQ-2026-12-20-002",
+  "attempt": 1,
+  "disposition_id": "DISP-REQ-2026-12-20-002-attempt-1",
+  "destination_scope": "private-internal",
+  "record_sha256": "2acf33831b6bf374310b2ec5f92a5d58d7c1110bfdbd20788c89f60c8c4da428",
+  "seal_sha256": "4279851e1f9702e37a33a5c6234e11cf2dab1f7f93dd1747e3771321c2228926",
+  "architect_decision_sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+  "ack_sha256": "f6f06b5925cfe5a846823db73c435f76a815b92ef4dcb87923a806d9a0744bd4",
+  "disposition_envelope_sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+  "evidence_manifest_sha256": "999cdbd459a2e298f3c5b742197adf56a053221ab0ba7fe5c8c174ddd3bc036e",
+  "release_package_manifest_sha256": "e893505d69507d5b4e3dd7fd68ad61d66d634fada53649fb21231d4640b38829",
+  "release_gate_report_sha256": "e2da7c831b4b632740ff9af1fcafe164026e9a3caebcdb0c011083273a8e852a",
+  "consumer_receipt_sha256": "9db82d1f950b3d972437d1fe2c88a43129346c0f111765f28365c58d7211a8c7",
+  "consumer": "private-internal-training-intake",
+  "accepted": true,
+  "created_at": "2026-12-20T19:08:36Z",
+  "files": {
+    "architect_decision.ack.json": {
+      "sha256": "f6f06b5925cfe5a846823db73c435f76a815b92ef4dcb87923a806d9a0744bd4",
+      "bytes": 938
+    },
+    "architect_decision.json": {
+      "sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+      "bytes": 2060
+    },
+    "disposition_envelope.json": {
+      "sha256": "2c711c8558e5c115414569467a5482559cd8ab881cf99f11785500ea450aef3f",
+      "bytes": 2060
+    },
+    "evidence_manifest.json": {
+      "sha256": "999cdbd459a2e298f3c5b742197adf56a053221ab0ba7fe5c8c174ddd3bc036e",
+      "bytes": 3219
+    },
+    "release_gate_report.json": {
+      "sha256": "e2da7c831b4b632740ff9af1fcafe164026e9a3caebcdb0c011083273a8e852a",
+      "bytes": 1849
+    },
+    "release_package_manifest.json": {
+      "sha256": "e893505d69507d5b4e3dd7fd68ad61d66d634fada53649fb21231d4640b38829",
+      "bytes": 2102
+    },
+    "release_trace_spec.json": {
+      "sha256": "e63cf597cf046bd6d94262953375abcb50a89715e36f52cfc39685e5ff50904b",
+      "bytes": 539
+    }
+  },
+  "checks": {
+    "seal_record_sha256_matches": true,
+    "decision_record_sha256_matches": true,
+    "decision_payload_sha256_matches": true,
+    "decision_seal_sha256_matches": true,
+    "decision_is_submit": true,
+    "ack_status_acknowledged": true,
+    "ack_disposition_id_matches": true,
+    "ack_envelope_sha256_matches": true,
+    "ack_envelope_bytes_match_decision": true,
+    "evidence_manifest_pins_attempt": true,
+    "evidence_lists_decision_ack": true,
+    "gate_status_passed": true,
+    "gate_issues_empty": true,
+    "gate_manifest_sha_matches": true,
+    "gate_manifest_verified": true,
+    "gate_scope_private_internal": true,
+    "gate_split_integrity_ok": true,
+    "manifest_schema_1": true,
+    "manifest_file_set_exact": true,
+    "manifest_file_hashes_match": true,
+    "manifest_views_match_files": true,
+    "manifest_views_nonempty": true,
+    "disposition_contributors_match_manifest": true,
+    "disposition_approved_datasets_match": true,
+    "all_checks_true": true
+  }
+}

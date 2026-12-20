@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "mode": "release-gate",
+  "generated_at": "2026-12-20T19:08:08.367151+00:00",
+  "harvester_version": "0.10.0-exec1c",
+  "package_dir": "release_trace\\REQ-2026-12-20-002\\package",
+  "destination_scope": "private-internal",
+  "status": "passed",
+  "exit_code": 0,
+  "categories": [
+    "python"
+  ],
+  "approved_contributors": 1,
+  "views": {
+    "python": {
+      "train.jsonl": {
+        "exists": true,
+        "rows": 14,
+        "sha256": "552005f2dfe4142fc8597db4bacf675f001f148219f27dcf83e2e12302311707",
+        "bytes": 67112
+      },
+      "eval.jsonl": {
+        "exists": true,
+        "rows": 2,
+        "sha256": "2a4538ada8413eb9e41ee9783cb689b9bfbaad4e710110f5ccd6ab1bc8fbfb47",
+        "bytes": 7100
+      }
+    }
+  },
+  "manifest": {
+    "sha256": "e893505d69507d5b4e3dd7fd68ad61d66d634fada53649fb21231d4640b38829",
+    "verified": true,
+    "files_checked": 6,
+    "files_missing": [],
+    "files_extra": [],
+    "hash_mismatches": []
+  },
+  "reconciliation": {
+    "actual_contributors": 1,
+    "approved_contributors": 1,
+    "missing_contributors": [],
+    "extra_contributors": [],
+    "row_mismatches": []
+  },
+  "export_gate": {
+    "contributors_total": 1,
+    "contributors_blocked": 0,
+    "view_failures_total": 0,
+    "rows_considered": 16,
+    "contributors": [
+      {
+        "dataset_id": "MatrixStudio/Codeforces-Python-Submissions",
+        "category": "python",
+        "revision": "5e8f3f770e93aecd82fd7149dfe98fbb64e5395f",
+        "rows": 16,
+        "views": [
+          "eval.jsonl",
+          "train.jsonl"
+        ],
+        "verdict": "ALLOWED",
+        "reason": "DECISION_ALLOW"
+      }
+    ]
+  },
+  "split_integrity": {
+    "ok": true,
+    "train_hashes": 14,
+    "eval_hashes": 2,
+    "orphan_rows": 0,
+    "overlap": 0,
+    "ownership_mismatches": 0
+  },
+  "issues": []
+}

@@ -1,0 +1,48 @@
+snapshot_id: F6-private-internal-2026-12-16
+scope: private-internal
+approved_by: owner
+approved_at: '2026-12-16'
+approval_reference: qa_qc/cycle_log.md#F6
+entries:
+- dataset_id: MatrixStudio/Codeforces-Python-Submissions
+  category: python
+  revision: 5e8f3f770e93aecd82fd7149dfe98fbb64e5395f
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6
+- dataset_id: evanellis/Codeforces-Python-Submissions_correct
+  category: python
+  revision: eb555dd6c23fabca07609332307331d9c6bd091e
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6
+- dataset_id: evanellis/evanellis_Codeforces-Python-Submissions_correct_with_h_a_k_prob_0.5_with_null_and_rejected
+  category: python
+  revision: cab9fd53aeaf4535a35dee9a5f212f81250b9936
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6
+- dataset_id: evanellis/evanellis_Codeforces-Python-Submissions_correct_with_h_a_k_prob_0.5_with_null_and_rejected_emp
+  category: python
+  revision: a3cbf98a34977f7905b2ceda159c5c0d81b4e3a4
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6
+- dataset_id: evanellis/evanellis_Codeforces-Python-Submissions_correct_with_h_a_k_prob_0.5_with_null_and_rejected_f_z
+  category: python
+  revision: efc1d3b4b90218577cb3e154b12d994ff162ffe5
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6
+- dataset_id: mlfoundations-dev/Codeforces-Python-Submissions_processed
+  category: python
+  revision: 80cba922d7d46e9c642ee6aa5b1223149dd9581a
+  decision: allow
+  reviewer: owner
+  rationale: F6 private/internal acceptance (owner 2026-12-12)
+  evidence_reference: qa_qc/cycle_log.md#F6

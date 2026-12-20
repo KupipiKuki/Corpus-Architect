@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "corpus-architect-restored-export-check-proof",
+  "request_id": "REQ-2026-12-20-002",
+  "attempt": 1,
+  "original_request_dir_moved_during_check": true,
+  "original_request_dir_present_during_check": false,
+  "backup": {
+    "bundle": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/bundle",
+    "state_db_sha256": "c80e4eb63890c7e720d90eabe295335ecd98b7b9d312d87d05ab5a9ad1ec9045",
+    "output_tree_sha256": "4d009b341e9488964b68b7dc07ce91d276ce3aa12ddfd611c7d265c9770e0d76",
+    "evidence_manifest_sha256": "999cdbd459a2e298f3c5b742197adf56a053221ab0ba7fe5c8c174ddd3bc036e",
+    "files_copied": 26
+  },
+  "restore": {
+    "target": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored",
+    "files_restored": 26,
+    "operational_config": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/restored_operational_config.yaml",
+    "operational_config_sha256": "eec18bef800f4474072e1b35bae26ae978b28d6f97d4f2c70ab6a6908956cee1",
+    "operational_state_db": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvester_state.db",
+    "operational_output_dir": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvested_datasets"
+  },
+  "frozen_evidence": {
+    "verify_before": true,
+    "frozen_categories_sha256": "d62285832cb99c74ee365ef89afdd14ddcfaa0bd5753e17929dec9d50a764f98",
+    "frozen_categories_state_db": "attempts/REQ-2026-12-20-002/attempt-1/harvester_state.db",
+    "frozen_categories_output_dir": "attempts/REQ-2026-12-20-002/attempt-1/harvested_datasets",
+    "original_still_verifies_after_proof": true
+  },
+  "preflight_before": {
+    "attempt": 1,
+    "operational_config": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/restored_operational_config.yaml",
+    "state_db": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvester_state.db",
+    "output_dir": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvested_datasets",
+    "inside_target": true,
+    "api_key_redacted": true
+  },
+  "preflight_during_original_absent": {
+    "attempt": 1,
+    "operational_config": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/restored_operational_config.yaml",
+    "state_db": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvester_state.db",
+    "output_dir": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvested_datasets",
+    "inside_target": true,
+    "api_key_redacted": true
+  },
+  "export_check_during_original_absent": {
+    "harvester": "C:\\Git\\Dataset Harvester\\gemma_dataset_harvester.py",
+    "config": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/restored_operational_config.yaml",
+    "cwd": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof",
+    "original_request_dir_existed_during_check": false,
+    "exit_code": 0,
+    "stdout": "Export gate: 1 contributor(s), 0 blocked, 16 row(s) considered -> C:\\Users\\jmc53\\AppData\\Local\\Temp\\opencode\\release_trace\\g5_restore_proof\\restored\\attempt-1\\harvested_datasets\\export_gate_report.json",
+    "stderr": "",
+    "report_path": "C:/Users/jmc53/AppData/Local/Temp/opencode/release_trace/g5_restore_proof/restored/attempt-1/harvested_datasets/export_gate_report.json",
+    "report_sha256": "2737117524328d5b271043191c910c2591c8f7ea589bab8ccb96620065804fd9",
+    "report_mode": "export-check",
+    "report_contributors_total": 1,
+    "report_contributors_blocked": 0,
+    "report_view_failures_total": 0,
+    "report_written_inside_restored": true
+  },
+  "created_at": "2026-12-20T19:09:05Z",
+  "original_request_dir_restored_present": true
+}
