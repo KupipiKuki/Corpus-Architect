@@ -133,3 +133,50 @@ schemas compile, schema-fenced, harvester-untouched, scope, eol) / PROBE
 FINDINGS (file:line) / VERDICT PASS|FAIL. If PASS state CR=0. FAIL requires
 numbered FAILURES entries with evidence and acceptance-testable required
 changes.
+
+---
+
+## 6. Dispatch addendum (iteration 1 QAQC)
+
+- **Current tree at QAQC dispatch:** base commit is `0a6139c` (G5 design +
+  handoffs; the handoff path-safety addendum is commit `0a6139c` on top of
+  `77defab`). QA evidence (coder reports, this handoff, `probe_g5.py`,
+  `pre_fix_check.py`) is committed; the G5 implementation remains
+  uncommitted/dirty: modified `corpus_architect/{__init__,cli,configgen,errors,loop,runner}.py`,
+  `pyproject.toml`, `tests/test_disposition.py`; untracked
+  `corpus_architect/evidence.py`, `tests/test_evidence.py`,
+  `docs/OPERATING_EVIDENCE_ROLLBACK.md`. Harvester repo is clean and read-only.
+- **Coder reports:** `qa_qc/reports/DBF-G5-EVIDENCE_iter1_coder.md` (GLM 5.3)
+  and `qa_qc/reports/DBF-G5-EVIDENCE_iter2_coder.md` (declared non-GLM
+  fallback Qwen3.8 Flash; dirty tree prevents the GLM adapter clean-checkout
+  check).
+- **Iteration-2 change (adjudicated in scope):** `corpus_architect/runner.py`
+  `ACTION_LEVERS` now mirrors the read-only Harvester G4 levers
+  (`--release-build`, `--release-gate`), fixing the pre-existing at-base
+  failure of `tests/test_cli_wrapper.py::test_generated_config_passes_the_real_harvester_validate_config`
+  (AssertionError on the parity pin, verified pre-existing at `0a6139c`).
+  Full suite after the fix: **603 passed** (532 prior + 71 new).
+- **Adjudicated mechanical test edit:** `tests/test_disposition.py`
+  `test_version_pin` literal `0.10.0` -> `0.11.0` (two literal lines only;
+  mandated V6 version bump 0.11.0). Verify the diff is exactly those two
+  lines and no other existing test changed.
+- **Reproduce the QA instruments yourself (do not trust this summary):**
+  from `C:\Git\Corpus Architect`:
+  - `python qa_qc\reports\DBF-G5-EVIDENCE_iter1_qa_evidence\probe_g5.py`
+    (69 checks; expected 69 passed, 0 failed)
+  - `python qa_qc\reports\DBF-G5-EVIDENCE_iter1_qa_evidence\pre_fix_check.py`
+    (10 checks; expected 10 passed, 0 failed; disposable worktrees at
+    `0a6139c`, cleaned up)
+  Then perform your own independent hand-checks on fresh disposable
+  workspaces per §3 items 1-7 plus your adversarial cases (do not merely
+  re-run the probe; demonstrate at least: secret absent after run/freeze/
+  backup/restore; your own tampered-bundle restore leaves no partial target;
+  Harvester run lock blocks backup; evidence verify fails on a deleted
+  optional artifact; CRLF-injected evidence manifest refused by verify/restore).
+- **Report path (ABSOLUTE; write ONLY here):**
+  `C:\Git\Corpus Architect\qa_qc\reports\DBF-G5-EVIDENCE_iter1_qa.md`.
+  NEVER write into `C:\Git\Dataset Harvester`; Harvester must be clean at
+  return. Do not edit task files; do not commit.
+- **CR witness:** quote direct byte counts (`Path(p).read_bytes().count(b"\r")`)
+  for every changed/new task file in the report (expect 0 everywhere).
+
