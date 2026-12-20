@@ -284,3 +284,16 @@ tests/test_lifecycle.py helpers); edit in small steps; run
 iterating; run the full suite ONCE at the end (~75 s; expect 532 + new); write
 the coder report as soon as core+tests are green and end with the exact return
 block before running out of turns. Do not poll long commands.
+
+
+---
+
+## 6. Addendum — path safety (auditor residual-risk requirement)
+
+In V5 `restore`, every manifest path (`files[*].path` and any evidence-artifact
+paths) must be a safe relative posix path: refuse absolute paths, drive-letter
+prefixes, backslashes, empty segments, `.`/`..` segments, and any path escaping
+the bundle/target (bounded `EvidenceError` before any write). Apply the same
+safe-path rule in `backup` when copying evidence artifacts into the bundle and
+in `evidence` freeze when recording artifact paths. Add regression tests for
+traversal attempts.
