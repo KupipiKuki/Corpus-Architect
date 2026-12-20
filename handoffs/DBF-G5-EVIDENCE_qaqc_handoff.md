@@ -180,3 +180,50 @@ changes.
 - **CR witness:** quote direct byte counts (`Path(p).read_bytes().count(b"\r")`)
   for every changed/new task file in the report (expect 0 everywhere).
 
+---
+
+## 7. Iteration-2 QAQC addendum (after iteration-1 FAIL + coder iteration 3)
+
+QAQC iteration 1 FAILED on one real finding: CRLF evidence manifests were
+accepted by `verify_evidence` (and freeze) and by `restore` (CRLF embedded
+evidence manifest with consistently recomputed outer pins / CRLF backup
+manifest). Coder iteration 3 (declared non-GLM fallback Qwen3.8 Flash, report
+`qa_qc/reports/DBF-G5-EVIDENCE_iter3_coder.md`) added a bounded LF-only fence
+`_load_manifest_json(raw, fault)` in `corpus_architect/evidence.py`, applied
+at `_load_manifest_strict` (freeze/verify/`evidence --verify`/backup's evidence
+verification), restore's `backup_manifest.json` load, and restore's embedded
+`evidence_manifest.json` load: any CR byte (`manifest must use LF line
+endings (CR byte found)`) or a missing final LF byte (`manifest must end with
+a final LF byte`) is a single-line bounded `EvidenceError` before any write.
+Nine new regression tests were added to `tests/test_evidence.py` (new file
+from this task; 3 fixture writer helpers in that new file gained
+`newline="\n"` so Windows temp fixtures are LF — no prior-baseline test
+touched, no assertion weakened, six mutant anchors unchanged). Full suite is
+now **612 passed** (532 prior + 80 in `tests/test_evidence.py`).
+
+For this QAQC iteration-2 re-verification:
+- Re-run the updated `probe_g5.py` (now 72 checks including independent CRLF
+  evidence-manifest verify/freeze refusal and CRLF backup-manifest and
+  CRLF-embedded-evidence-manifest restore refusals; expects 612 passed),
+  `pre_fix_check.py` (10 checks; base `0a6139c` unchanged), full pytest
+  (612 passed), pyflakes, version 0.11.0, schema compile, fences, Harvester
+  clean, direct CR byte counts = 0.
+- Re-run ALL six mutants a-f and the pristine control (probe does this).
+- Independently reproduce the QAQC iteration-1 CRLF repros and confirm they
+  now FAIL closed with bounded one-line errors and no target writes:
+  (a) CRLF-converted `evidence_manifest.json` -> `evidence --verify` and
+  freeze refused, manifest bytes unchanged; (b) CRLF `backup_manifest.json`
+  -> restore refused, target absent; (c) CRLF embedded evidence manifest with
+  recomputed outer pins -> restore refused, target absent/empty untouched,
+  no temp leftovers; also mixed/lone-CR/no-final-LF shapes refused.
+  Confirm LF manifests still verify/restore/round-trip byte-identically.
+- Verify `corpus_architect/evidence.py` still never imports sqlite3; docs only
+  the new operating doc; only `tests/test_disposition.py` two-line version pin
+  differs among prior tests.
+- Write your report at the ABSOLUTE path
+  `C:\Git\Corpus Architect\qa_qc\reports\DBF-G5-EVIDENCE_iter2_qa.md` (never
+  write into `C:\Git\Dataset Harvester`; Harvester must stay clean; no
+  commits; no task-file edits). End with the same `=== HANDOFF RETURN ===`
+  block labeled ITERATION 2, VERDICT PASS|FAIL, CR=0 if PASS.
+
+

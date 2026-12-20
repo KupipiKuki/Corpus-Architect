@@ -288,8 +288,8 @@ def main() -> int:
     p = run([sys.executable, "-m", "pytest", "tests", "-q"], cwd=REPO)
     tail = (p.stdout.strip().splitlines() or [""])[-1]
     passed_n = int(tail.split()[0]) if tail.split() and tail.split()[0].isdigit() else 0
-    check("battery: full pytest suite green (603 passed, 0 failed/skipped)",
-          p.returncode == 0 and passed_n == 603 and "passed" in tail and "failed" not in tail and "skipped" not in tail,
+    check("battery: full pytest suite green (612 passed, 0 failed/skipped)",
+          p.returncode == 0 and passed_n == 612 and "passed" in tail and "failed" not in tail and "skipped" not in tail,
           tail)
     p = run([sys.executable, "-m", "pyflakes", "corpus_architect", "tests"], cwd=REPO)
     check("battery: pyflakes 0", p.returncode == 0 and not p.stdout.strip(), f"exit={p.returncode}")
@@ -351,7 +351,11 @@ def main() -> int:
     p = git("-C", r"C:\Git\Dataset Harvester", "status", "--porcelain")
     check("fences: Harvester repo clean", not p.stdout.strip(), p.stdout.strip()[:100])
     crs = {}
-    for rel in sorted(ALLOWED_MODIFIED) + sorted(NEW_CORE) + ["qa_qc/reports/DBF-G5-EVIDENCE_iter1_coder.md"]:
+    for rel in sorted(ALLOWED_MODIFIED) + sorted(NEW_CORE) + [
+        "qa_qc/reports/DBF-G5-EVIDENCE_iter1_coder.md",
+        "qa_qc/reports/DBF-G5-EVIDENCE_iter2_coder.md",
+        "qa_qc/reports/DBF-G5-EVIDENCE_iter3_coder.md",
+    ]:
         if (REPO / rel).exists():
             crs[rel] = (REPO / rel).read_bytes().count(b"\r")
     check("EOL: CR=0 on every changed/new file", all(v == 0 for v in crs.values()),
@@ -576,6 +580,25 @@ def main() -> int:
               cp_cm.returncode == 1 and err_ok(cp_cm.stderr)
               and (corrupt_copy / "attempts" / normal.rid / "attempt-1" / "evidence_manifest.json").read_text(encoding="utf-8") == "{corrupt",
               cp_cm.stderr[:100])
+        # CRLF manifest bytes are refused (LF-only fence): verify/freeze, never overwritten
+        crlf_copy = root / "crlf_manifest"
+        shutil.copytree(normal.dir, crlf_copy)
+        crlf_manifest = crlf_copy / "attempts" / normal.rid / "attempt-1" / "evidence_manifest.json"
+        crlf_bytes = crlf_manifest.read_bytes().replace(b"\n", b"\r\n")
+        crlf_manifest.write_bytes(crlf_bytes)
+        cp_cv = subprocess.run(
+            [sys.executable, "-m", "corpus_architect", "evidence", "--request-dir", f"attempts/{normal.rid}",
+             "--attempt", "1", "--verify"],
+            cwd=str(crlf_copy), capture_output=True, text=True, env=normal.env, timeout=60)
+        cp_cf = subprocess.run(
+            [sys.executable, "-m", "corpus_architect", "evidence", "--request-dir", f"attempts/{normal.rid}",
+             "--attempt", "1"],
+            cwd=str(crlf_copy), capture_output=True, text=True, env=normal.env, timeout=60)
+        check("V2/V3: CRLF evidence manifest -> verify and freeze bounded errors, bytes never overwritten",
+              cp_cv.returncode == 1 and err_ok(cp_cv.stderr)
+              and cp_cf.returncode == 1 and err_ok(cp_cf.stderr)
+              and crlf_manifest.read_bytes() == crlf_bytes,
+              f"v={cp_cv.stderr[:80]!r} f={cp_cf.stderr[:80]!r}")
 
         # freeze redacts crash-left secret before hashing
         fred = Case(root, "freezeredact", "REQ-2026-12-19-936")
@@ -852,6 +875,26 @@ def main() -> int:
             d["files"][0]["path"] = "../evil.txt"
             (b / "backup_manifest.json").write_text(json.dumps(d, indent=2), encoding="utf-8")
         restore_refusal("unsafe traversal manifest path", _unsafe_path, expect_text="..")
+        restore_refusal("CRLF backup manifest",
+                        lambda b: (b / "backup_manifest.json").write_bytes(
+                            (b / "backup_manifest.json").read_bytes().replace(b"\n", b"\r\n")),
+                        expect_text="LF")
+
+        def _crlf_embedded_evidence(b):
+            ep = b / "attempt-1/evidence_manifest.json"
+            new = ep.read_bytes().replace(b"\n", b"\r\n")
+            ep.write_bytes(new)
+            sha = sha_bytes(new)
+            d = json.loads((b / "backup_manifest.json").read_text(encoding="utf-8"))
+            for e in d["files"]:
+                if e["path"] == "attempt-1/evidence_manifest.json":
+                    e["sha256"] = sha
+                    e["bytes"] = len(new)
+            d["evidence_manifest_sha256"] = sha
+            (b / "backup_manifest.json").write_text(
+                json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
+        restore_refusal("CRLF embedded evidence manifest (outer pins consistent)",
+                        _crlf_embedded_evidence, expect_text="LF")
         tgt_nonempty = root / "restored_nonempty"
         tgt_nonempty.mkdir()
         (tgt_nonempty / "keep.txt").write_text("k", encoding="utf-8")
