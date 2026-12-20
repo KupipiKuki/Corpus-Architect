@@ -852,28 +852,29 @@ def main() -> int:
                         expect_text="extra")
         restore_refusal("missing bundle file",
                         lambda b: (b / "attempt-1/request.json").unlink(), expect_text="missing")
-        restore_refusal("corrupt backup manifest",
-                        lambda b: (b / "backup_manifest.json").write_text("{bad", encoding="utf-8"))
-        restore_refusal("wrong backup kind",
-                        lambda b: b.joinpath("backup_manifest.json").write_text(json.dumps(
-                            {**json.loads((b / "backup_manifest.json").read_text(encoding="utf-8")), "kind": "other"},
-                            indent=2), encoding="utf-8"), expect_text="kind")
-        restore_refusal("state_db_sha256 pin mismatch",
-                        lambda b: b.joinpath("backup_manifest.json").write_text(json.dumps(
-                            {**json.loads((b / "backup_manifest.json").read_text(encoding="utf-8")),
-                             "state_db_sha256": "0" * 64}, indent=2), encoding="utf-8"))
-        restore_refusal("output_tree_sha256 pin mismatch",
-                        lambda b: b.joinpath("backup_manifest.json").write_text(json.dumps(
-                            {**json.loads((b / "backup_manifest.json").read_text(encoding="utf-8")),
-                             "output_tree_sha256": "0" * 64}, indent=2), encoding="utf-8"))
-        restore_refusal("evidence_manifest_sha256 pin mismatch",
-                        lambda b: b.joinpath("backup_manifest.json").write_text(json.dumps(
-                            {**json.loads((b / "backup_manifest.json").read_text(encoding="utf-8")),
-                             "evidence_manifest_sha256": "0" * 64}, indent=2), encoding="utf-8"))
-        def _unsafe_path(b):
+        def _write_bm(b, mutate):
             d = json.loads((b / "backup_manifest.json").read_text(encoding="utf-8"))
-            d["files"][0]["path"] = "../evil.txt"
-            (b / "backup_manifest.json").write_text(json.dumps(d, indent=2), encoding="utf-8")
+            mutate(d)
+            (b / "backup_manifest.json").write_text(
+                json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+        restore_refusal("corrupt backup manifest",
+                        lambda b: (b / "backup_manifest.json").write_bytes(b"{bad\n"),
+                        expect_text="JSON")
+        restore_refusal("wrong backup kind",
+                        lambda b: _write_bm(b, lambda d: d.__setitem__("kind", "other")),
+                        expect_text="kind")
+        restore_refusal("state_db_sha256 pin mismatch",
+                        lambda b: _write_bm(b, lambda d: d.__setitem__("state_db_sha256", "0" * 64)),
+                        expect_text="state_db_sha256")
+        restore_refusal("output_tree_sha256 pin mismatch",
+                        lambda b: _write_bm(b, lambda d: d.__setitem__("output_tree_sha256", "0" * 64)),
+                        expect_text="output_tree_sha256")
+        restore_refusal("evidence_manifest_sha256 pin mismatch",
+                        lambda b: _write_bm(b, lambda d: d.__setitem__("evidence_manifest_sha256", "0" * 64)),
+                        expect_text="evidence_manifest_sha256")
+        def _unsafe_path(b):
+            _write_bm(b, lambda d: d["files"][0].__setitem__("path", "../evil.txt"))
         restore_refusal("unsafe traversal manifest path", _unsafe_path, expect_text="..")
         restore_refusal("CRLF backup manifest",
                         lambda b: (b / "backup_manifest.json").write_bytes(
