@@ -8,9 +8,9 @@ harvester, no LLM, no request validation):
                the deterministic SHA-256/bytes inventory of the frozen
                attempt artifacts (attempt record/seal/redacted config, the
                rail, request/protocol, package reports, policy receipt and
-               frozen snapshot, architect decision/ack, request-level
-               status/lessons/reconciliation and the disposition envelope),
-               pinned to the G2 seal (record/seal/payload hashes). Freeze
+               frozen snapshot, architect decision/ack, the attempt-scoped
+               snapshot of the request-level status/lessons/reconciliation
+               records and the disposition envelope), pinned to the G2 seal (record/seal/payload hashes). Freeze
                redacts a crash-left ``local_llm.api_key`` BEFORE hashing,
                is idempotent (an identical replay writes nothing), and a
                corrupt/tampered manifest is a bounded integrity error that
@@ -72,6 +72,7 @@ MANIFEST_FILENAME = "evidence_manifest.json"
 BACKUP_MANIFEST_FILENAME = "backup_manifest.json"
 BACKUP_KIND = "corpus-architect-backup"
 SCHEMA_VERSION = 1
+SNAPSHOT_DIRNAME = "evidence_snapshot"
 
 STATE_DB_FILENAME = configgen.STATE_DB_FILENAME
 OUTPUT_DIRNAME = configgen.OUTPUT_DIRNAME
@@ -335,8 +336,10 @@ def _expected_artifact_paths(
     request_dir: Path, attempt_dir: Path, attempt: int, request_id: str
 ) -> list[str]:
     """The request-dir-relative posix paths the manifest must cover: the
-    required attempt trio, the optional attempt/request-level artifacts
-    that exist, and the disposition envelope when the decision exists."""
+    required attempt trio, the optional attempt artifacts that exist, the
+    EXISTING attempt-scoped snapshots of the mutable request-level records
+    (DBF-G5-REMEDIATION R1 — never the live root request-level files), and
+    the disposition envelope when the decision exists."""
     prefix = attempt_dir.name
     paths: list[str] = []
     for name in ATTEMPT_REQUIRED_ARTIFACTS:
@@ -349,13 +352,44 @@ def _expected_artifact_paths(
         if (attempt_dir / name).is_file():
             paths.append(_safe_rel_path(f"{prefix}/{name}", "artifact path"))
     for name in REQUEST_LEVEL_ARTIFACTS:
-        if (request_dir / name).is_file():
-            paths.append(_safe_rel_path(name, "request-level artifact path"))
+        if (attempt_dir / SNAPSHOT_DIRNAME / name).is_file():
+            paths.append(
+                _safe_rel_path(f"{prefix}/{SNAPSHOT_DIRNAME}/{name}", "snapshot artifact path")
+            )
     if (attempt_dir / DISPOSITION_FILENAME).is_file():
         envelope_rel = _disposition_envelope_rel(request_id, attempt)
         if (request_dir / envelope_rel).is_file():
             paths.append(_safe_rel_path(envelope_rel, "disposition envelope path"))
     return sorted(set(paths))
+
+
+def _capture_request_snapshots(request_dir: Path, attempt_dir: Path) -> None:
+    """DBF-G5-REMEDIATION (R1): byte-copy the live mutable request-level
+    records into ``<attempt_dir>/evidence_snapshot/<name>`` — atomic temp +
+    ``os.replace``, NEVER overwriting an existing snapshot. Capture happens
+    only at the FIRST freeze of an attempt, so a later authorized attempt
+    mutating ``request_status.json``/``lessons_learned.jsonl`` cannot
+    invalidate this attempt's frozen evidence."""
+    snapshot_dir = attempt_dir / SNAPSHOT_DIRNAME
+    for name in REQUEST_LEVEL_ARTIFACTS:
+        source = request_dir / name
+        if not source.is_file():
+            continue
+        target = snapshot_dir / name
+        if target.exists():
+            continue
+        raw = _read_bytes(source, "request-level record could not be read for the snapshot")
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".snapshot.tmp")
+        try:
+            temp.write_bytes(raw)
+            os.replace(temp, target)
+        except OSError as exc:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise _error(f"evidence snapshot {name} could not be written: {exc}") from exc
 
 
 def _artifact_entries(request_dir: Path, paths: list[str]) -> list[dict[str, Any]]:
@@ -508,7 +542,9 @@ def freeze_evidence(request_dir: Path | str, attempt: int) -> dict[str, Any]:
     a manifest whose recorded hashes/pins no longer match the current files
     is a bounded integrity error and is never overwritten; new optional
     artifacts that appeared since the freeze (e.g. a disposition) refresh
-    the manifest once all recorded pins still verify."""
+    the manifest once all recorded pins still verify. The request-level
+    snapshot capture happens only at the FIRST freeze; a refresh never
+    adds or rewrites snapshots."""
     request_dir = Path(request_dir)
     _check_attempt_int(attempt)
     attempt = int(attempt)
@@ -517,10 +553,13 @@ def freeze_evidence(request_dir: Path | str, attempt: int) -> dict[str, Any]:
         raise _error(f"attempt dir not found: {attempt_dir.as_posix()}")
     pins = _load_sealed_integrity(attempt_dir, attempt)
     _ensure_config_redacted(attempt_dir)
+    manifest_path = attempt_dir / MANIFEST_FILENAME
+    first_freeze = not manifest_path.is_file()
+    if first_freeze:
+        _capture_request_snapshots(request_dir, attempt_dir)
     expected = _expected_artifact_paths(request_dir, attempt_dir, attempt, pins["record"]["request_id"])
     artifacts = _artifact_entries(request_dir, expected)
-    manifest_path = attempt_dir / MANIFEST_FILENAME
-    if manifest_path.is_file():
+    if not first_freeze:
         existing = _load_manifest_strict(manifest_path)
         _check_manifest_pins(existing, pins, attempt)
         _verify_recorded_artifacts(existing, request_dir)
@@ -1110,6 +1149,25 @@ def restore_command(backup_dir: Path | str, target: Path | str, *, fmt: str = "m
                     f"the staged copy of {entry['path']} does not match its recorded sha256; "
                     "restore aborted"
                 )
+        # DBF-G5-REMEDIATION (R3): the restored generation gets its own
+        # operational config, retargeted at the RESTORED target only (the
+        # frozen categories.yaml stays untouched evidence). Generated in
+        # staging BEFORE the atomic rename; a failure leaves the target
+        # untouched and the staging temp cleaned.
+        attempt_name = f"attempt-{verified['attempt']}"
+        resolved_target = target.resolve()
+        operational_state_db = resolved_target / attempt_name / STATE_DB_FILENAME
+        operational_output_dir = resolved_target / attempt_name / OUTPUT_DIRNAME
+        operational_config = resolved_target / attempt_name / configgen.RESTORED_CONFIG_FILENAME
+        try:
+            configgen.write_restored_operational_config(
+                staging / attempt_name / CONFIG_FILENAME,
+                operational_state_db,
+                operational_output_dir,
+                staging / attempt_name / configgen.RESTORED_CONFIG_FILENAME,
+            )
+        except CorpusArchitectError as exc:
+            raise _error(f"restored operational config could not be generated: {exc}") from exc
         if target.exists():
             target.rmdir()  # verified empty above
         try:
@@ -1130,6 +1188,9 @@ def restore_command(backup_dir: Path | str, target: Path | str, *, fmt: str = "m
         "evidence_manifest_sha256": verified["evidence_manifest_sha256"],
         "record_sha256": verified["record_sha256"],
         "seal_sha256": verified["seal_sha256"],
+        "operational_config": operational_config.as_posix(),
+        "operational_state_db": operational_state_db.as_posix(),
+        "operational_output_dir": operational_output_dir.as_posix(),
     }
     md = [
         f"restore: {view['target']}",
@@ -1142,15 +1203,86 @@ def restore_command(backup_dir: Path | str, target: Path | str, *, fmt: str = "m
         f"evidence_manifest_sha256: {view['evidence_manifest_sha256']}",
         f"record_sha256: {view['record_sha256']}",
         f"seal_sha256: {view['seal_sha256']}",
+        f"operational_config: {view['operational_config']}",
+        f"operational_state_db: {view['operational_state_db']}",
+        f"operational_output_dir: {view['operational_output_dir']}",
     ]
     return _render_output(view, fmt, md)
 
 
+# ------------------- DBF-G5-REMEDIATION (R4): read-only restored preflight
+
+
+def preflight_restored_config(target_dir: Path | str, attempt: int) -> dict[str, Any]:
+    """Read-only preflight of a restored generation's operational config:
+    it parses, ``harvester.local_llm.api_key`` is the empty string,
+    ``state_db``/``output_dir`` are absolute paths STRICTLY inside the
+    restore target and exist, and the restored frozen evidence verifies.
+    Writes nothing and takes no lock; every failure is one bounded
+    EvidenceError line. Passing with the original workspace removed proves
+    the operational config targets only the restored generation."""
+    target = Path(target_dir)
+    _check_attempt_int(attempt)
+    attempt = int(attempt)
+    attempt_dir = target / f"attempt-{attempt}"
+    config_path = attempt_dir / configgen.RESTORED_CONFIG_FILENAME
+    if not config_path.is_file():
+        raise _error(f"restored operational config is missing: {config_path.as_posix()}")
+    try:
+        data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise _error(f"restored operational config could not be parsed: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("harvester"), dict):
+        raise _error("restored operational config must be a mapping with a harvester mapping")
+    harvester = data["harvester"]
+    local_llm = harvester.get("local_llm")
+    if not isinstance(local_llm, dict):
+        raise _error("restored operational config harvester.local_llm mapping is missing")
+    if local_llm.get("api_key") != "":
+        raise _error(
+            "restored operational config harvester.local_llm.api_key must be the empty string"
+        )
+    for field in ("state_db", "output_dir"):
+        value = harvester.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise _error(
+                f"restored operational config harvester.{field} must be a non-empty string"
+            )
+    resolved_target = target.resolve()
+    state_db = Path(harvester["state_db"])
+    output_dir = Path(harvester["output_dir"])
+    for label, value in (("state_db", state_db), ("output_dir", output_dir)):
+        if not value.is_absolute():
+            raise _error(
+                f"restored operational config harvester.{label} must be an absolute path: {value}"
+            )
+        if resolved_target not in value.resolve().parents:
+            raise _error(
+                f"restored operational config harvester.{label} is outside the restore "
+                f"target: {value}"
+            )
+    if not state_db.is_file():
+        raise _error(f"restored state DB is missing: {state_db.as_posix()}")
+    if not output_dir.is_dir():
+        raise _error(f"restored output dir is missing: {output_dir.as_posix()}")
+    verify_evidence(target, attempt)
+    return {
+        "attempt": attempt,
+        "operational_config": config_path.resolve().as_posix(),
+        "state_db": state_db.resolve().as_posix(),
+        "output_dir": output_dir.resolve().as_posix(),
+        "inside_target": True,
+        "api_key_redacted": True,
+    }
+
+
 __all__ = [
     "EvidenceError",
+    "SNAPSHOT_DIRNAME",
     "backup_command",
     "evidence_command",
     "freeze_evidence",
+    "preflight_restored_config",
     "restore_command",
     "verify_evidence",
 ]

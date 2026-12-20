@@ -1,7 +1,8 @@
 # Operating rule — evidence, locking and rollback (G5)
 
-**Status:** operating rule for `DBF-G5-EVIDENCE` (CA v0.11.0; design
-`DESIGN_G3_G5_FINALIZATION.md` §3). This document is the operator
+**Status:** operating rule for `DBF-G5-EVIDENCE` + `DBF-G5-REMEDIATION`
+(CA v0.12.0; design `DESIGN_G3_G5_FINALIZATION.md` §3, handoff
+`DBF-G5-REMEDIATION_design.md`). This document is the operator
 reference for serializing work on a logical attempt, the durable
 completion point, secret redaction, frozen evidence, and the
 backup/restore of the Harvester state DB together with its output
@@ -89,16 +90,31 @@ inventory of the sealed attempt artifacts — the attempt record and
 seal, the redacted config, the invocation rail, `request.json`,
 `qaqc_protocol.md`, the package manifest/export reports (including the
 G1 discovery copy), the license-policy receipt and frozen snapshot, the
-architect decision/ack when present, the request-level
-`request_status.json` / `lessons_learned.jsonl` /
-`tombstone_reconciliation.json`, and the disposition outbox envelope —
-pinned to the seal's record/seal/payload hashes. `--attempt` omitted
-operates on every sealed attempt (sorted). Freeze is idempotent (an
-identical replay writes nothing) and a corrupt/tampered manifest is a
-bounded integrity error that is never overwritten; run freeze again
-only from a clean state. `--verify` recomputes every artifact hash from
-disk and writes nothing. Freeze runs under the request lock; verify
-does not.
+architect decision/ack when present, the attempt-scoped snapshot of the
+request-level records, and the disposition outbox envelope — pinned to
+the seal's record/seal/payload hashes.
+
+**Attempt-scoped snapshots (DBF-G5-REMEDIATION).** The mutable
+request-level records (`request_status.json`, `lessons_learned.jsonl`,
+`tombstone_reconciliation.json`) are NOT frozen from their live root
+locations. At the FIRST freeze of an attempt they are byte-copied into
+`<attempt_dir>/evidence_snapshot/<name>` (atomic write, never
+overwritten), and the manifest lists only those snapshot paths
+(`attempt-<n>/evidence_snapshot/<name>`). A later authorized attempt that
+changes `request_status.json` or appends `lessons_learned.jsonl` therefore
+does NOT invalidate an earlier attempt's frozen evidence: its verify,
+freeze replay, backup and restore read the snapshot, never the live
+records. Snapshot capture happens only at the first freeze; a manifest
+refresh (e.g. for a newly appeared disposition) never adds or rewrites
+snapshots, and an identical replay writes nothing. A changed or missing
+recorded snapshot is a bounded integrity error.
+
+`--attempt` omitted operates on every sealed attempt (sorted). Freeze is
+idempotent (an identical replay writes nothing) and a corrupt/tampered
+manifest is a bounded integrity error that is never overwritten; run
+freeze again only from a clean state. `--verify` recomputes every
+artifact hash from disk and writes nothing. Freeze runs under the request
+lock; verify does not.
 
 ## 6. Backup and restore — the DB and its generation move together
 
@@ -114,8 +130,9 @@ the other is not a rollback point.
   manifest is refused). Under the request lock and with the Harvester
   run lock absent, it byte-copies `harvester_state.db`, every file under
   `harvested_datasets/`, the evidence manifest and every listed evidence
-  artifact into `--out` (absent or empty; built in a staging dir and
-  renamed — no partial bundles), and writes `backup_manifest.json`
+  artifact — including the attempt's `evidence_snapshot/` records — into
+  `--out` (absent or empty; built in a staging dir and renamed — no
+  partial bundles), and writes `backup_manifest.json`
   pinning every bundle file's SHA-256/bytes plus
   `state_db_sha256`, `output_tree_sha256` (SHA-256 over the sorted
   `path\tsha256\n` lines of the output generation),
@@ -126,9 +143,23 @@ the other is not a rollback point.
   file's sha256/bytes, every pin, the sealed record/seal correlation and
   the embedded evidence manifest. Only then are all bundle files
   (except `backup_manifest.json`) restored into `--target` (absent or
-  empty) via atomic staging; any failure leaves the target untouched.
-  Manifest paths are always safe relative paths — absolute, drive-prefixed,
-  backslash or `..` traversal paths are refused before any write.
+  empty) via atomic staging — snapshots included, so the restored frozen
+  evidence verifies byte-for-byte — and any failure leaves the target
+  untouched. Manifest paths are always safe relative paths — absolute,
+  drive-prefixed, backslash or `..` traversal paths are refused before
+  any write.
+- **Restored operational config (DBF-G5-REMEDIATION).** Restore also
+  generates `attempt-<n>/restored_operational_config.yaml` in the
+  target: the frozen redacted config with `harvester.state_db` /
+  `harvester.output_dir` rewritten to the ABSOLUTE restored paths
+  (`<target>/attempt-<n>/harvester_state.db` and
+  `<target>/attempt-<n>/harvested_datasets`), `local_llm.api_key == ""`
+  and every other key/category preserved. It is generated in staging
+  before the atomic rename, is NOT part of the backup bundle, the backup
+  manifest or the frozen evidence manifest, and the frozen
+  `categories.yaml` is restored byte-identical. The restore output
+  exposes `operational_config`, `operational_state_db` and
+  `operational_output_dir`.
 
 ## 7. Rollback reference
 
@@ -142,6 +173,18 @@ To roll a request's attempt back to a known-good frozen state:
 4. On rollback: `corpus-architect restore --backup <bundle> --target <dir>`
    into a fresh target (or a prepared empty dir), then verify the
    restored evidence manifest inside the target.
+5. The restored frozen `categories.yaml` is EVIDENCE ONLY — never reuse
+   it as a runtime config: its `state_db`/`output_dir` still point at the
+   ORIGINAL workspace. For any Harvester operation on the restored
+   generation use ONLY the generated
+   `<target>/attempt-<n>/restored_operational_config.yaml`, whose
+   `state_db`/`output_dir` are the absolute restored DB and paired
+   output tree inside the target. Before operating, run the read-only
+   preflight `corpus_architect.evidence.preflight_restored_config(<target>, <n>)`
+   and/or the Harvester `--export-check --config <restored_operational_config.yaml>`
+   — always against the restored target only. The restored frozen
+   evidence verifies byte-for-byte, and preflight passes even with the
+   original workspace removed.
 
 Restoring over the ORIGINAL attempt dir is refused by design: the
 target must be absent or empty, and the sealed record/seal are

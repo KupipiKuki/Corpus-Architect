@@ -47,6 +47,7 @@ CONFIG_CATEGORY_KEYS = frozenset({"search_query", "modality", "seq_len", "verifi
 DEFAULT_EVAL_HOLDOUT_RATIO = 0.10
 
 CONFIG_FILENAME = "categories.yaml"
+RESTORED_CONFIG_FILENAME = "restored_operational_config.yaml"
 KAGGLE_FILENAME = "kaggle_pins.yaml"
 DISCOVERY_FILENAME = "discovery.yaml"
 OUTPUT_DIRNAME = "harvested_datasets"
@@ -160,6 +161,72 @@ def redact_config_api_key(path: Path | str) -> bool:
             pass
         raise CorpusArchitectError(_bound(f"generated config redaction could not be written: {exc}")) from exc
     return True
+
+
+def write_restored_operational_config(
+    frozen_config_path: Path | str,
+    state_db: Path | str,
+    output_dir: Path | str,
+    dest_path: Path | str,
+) -> Path:
+    """DBF-G5-REMEDIATION (R3): derive the runtime operational config from
+    the frozen redacted config, retargeted at the RESTORED workspace.
+
+    The frozen ``categories.yaml`` stays untouched evidence; this helper
+    parses it, requires the ``harvester``/``local_llm`` mappings and a
+    redacted ``local_llm.api_key == ""`` (a non-redacted frozen config is a
+    bounded ``CorpusArchitectError``), rewrites ONLY
+    ``harvester.state_db``/``harvester.output_dir`` to the provided
+    (restored) paths, preserves every other key and ``categories``, and
+    writes UTF-8/LF atomically. Returns the written path."""
+    frozen_path = Path(frozen_config_path)
+    dest = Path(dest_path)
+    try:
+        raw = frozen_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CorpusArchitectError(
+            _bound(f"frozen config could not be read for the operational config: {exc}")
+        ) from exc
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise CorpusArchitectError(
+            _bound(f"frozen config is not parseable YAML, operational config refused: {exc}")
+        ) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("harvester"), dict):
+        raise CorpusArchitectError(
+            "operational config refused: the frozen config harvester mapping is missing"
+        )
+    harvester = data["harvester"]
+    local_llm = harvester.get("local_llm")
+    if not isinstance(local_llm, dict):
+        raise CorpusArchitectError(
+            "operational config refused: the frozen config harvester.local_llm mapping is missing"
+        )
+    if local_llm.get("api_key") != "":
+        raise CorpusArchitectError(
+            "operational config refused: the frozen config harvester.local_llm.api_key "
+            "must be the empty string (redacted)"
+        )
+    harvester["state_db"] = Path(state_db).as_posix()
+    harvester["output_dir"] = Path(output_dir).as_posix()
+    local_llm["api_key"] = ""
+    payload = yaml.safe_dump(
+        data, sort_keys=False, default_flow_style=False, allow_unicode=True
+    ).encode("utf-8")
+    temp = dest.with_name(dest.name + ".tmp")
+    try:
+        temp.write_bytes(payload)
+        os.replace(temp, dest)
+    except OSError as exc:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise CorpusArchitectError(
+            _bound(f"restored operational config could not be written: {exc}")
+        ) from exc
+    return dest
 
 
 def generate_configs(

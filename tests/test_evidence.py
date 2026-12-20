@@ -42,7 +42,7 @@ import yaml
 
 import test_cli_wrapper as cw  # the shared offline harness + builders
 import test_license_policy as lp  # the G1 snapshot builders
-from corpus_architect import __version__, cli, disposition, evidence, license_policy, lifecycle, loop, runner
+from corpus_architect import __version__, cli, configgen, disposition, evidence, license_policy, lifecycle, loop, runner
 from corpus_architect.configgen import redact_config_api_key
 from corpus_architect.errors import CorpusArchitectError, EvidenceError, LicensePolicyError
 
@@ -373,7 +373,8 @@ def test_freeze_manifest_exact_shape_and_inventory(tmp_path, monkeypatch) -> Non
     assert manifest["seal_sha256"] == _sha_file(result.attempt_dir / "attempt_seal.json")
     seal = json.loads((result.attempt_dir / "attempt_seal.json").read_text(encoding="utf-8"))
     assert manifest["payload_sha256"] == seal["payload_sha256"]
-    # the exact expected inventory, sorted request-dir-relative posix paths
+    # the exact expected inventory, sorted request-dir-relative posix paths;
+    # the mutable request-level records ride ONLY as attempt-scoped snapshots
     assert _paths(manifest) == sorted(
         [
             "attempt-1/attempt_record.json",
@@ -384,10 +385,19 @@ def test_freeze_manifest_exact_shape_and_inventory(tmp_path, monkeypatch) -> Non
             "attempt-1/qaqc_protocol.md",
             "attempt-1/harvested_datasets/harvest_manifest.json",
             "attempt-1/harvested_datasets/export_gate_report.json",
-            "request_status.json",
-            "lessons_learned.jsonl",
+            "attempt-1/evidence_snapshot/request_status.json",
+            "attempt-1/evidence_snapshot/lessons_learned.jsonl",
         ]
     )
+    assert "request_status.json" not in _paths(manifest)
+    assert "lessons_learned.jsonl" not in _paths(manifest)
+    # the snapshots are byte-exact copies of the live records at the freeze
+    assert (result.attempt_dir / "evidence_snapshot" / "request_status.json").read_bytes() == (
+        result.request_dir / "request_status.json"
+    ).read_bytes()
+    assert (result.attempt_dir / "evidence_snapshot" / "lessons_learned.jsonl").read_bytes() == (
+        result.request_dir / "lessons_learned.jsonl"
+    ).read_bytes()
     for artifact in manifest["artifacts"]:
         raw = (result.request_dir / artifact["path"]).read_bytes()
         assert artifact["bytes"] == len(raw)
@@ -1021,10 +1031,13 @@ def test_restore_round_trip_byte_identical(tmp_path, monkeypatch, capsys) -> Non
     assert view["restored"] is True
     assert view["files_restored"] == len(_files(bundle)) - 1  # minus the backup manifest
     assert view["target"] == target.as_posix()
-    # every restored file is byte-identical to the bundle
+    # every restored file is byte-identical to the bundle; the restored
+    # target additionally carries the generated operational config
     bundle_files = _files(bundle)
     restored = _files(target)
-    assert set(restored) == set(bundle_files) - {"backup_manifest.json"}
+    assert set(restored) == (set(bundle_files) - {"backup_manifest.json"}) | {
+        "attempt-1/restored_operational_config.yaml"
+    }
     for rel, raw in bundle_files.items():
         if rel == "backup_manifest.json":
             continue
@@ -1046,6 +1059,8 @@ def test_restore_accepts_an_existing_empty_target(tmp_path, monkeypatch) -> None
     evidence.restore_command(bundle, target)
     assert (target / "backup_manifest.json").exists() is False
     assert (target / "attempt-1" / "attempt_seal.json").is_file()
+    # the operational config is generated for an existing empty target too
+    assert (target / "attempt-1" / "restored_operational_config.yaml").is_file()
 
 
 @pytest.mark.parametrize(
@@ -1271,18 +1286,418 @@ def test_operating_doc_and_version_pins() -> None:
         "restore",
         "private-internal",
         "rollback",
+        "evidence_snapshot",
+        "restored_operational_config.yaml",
+        "preflight_restored_config",
     ):
         assert phrase in doc
     assert "\r" not in doc
-    assert __version__ == "0.11.0"
+    assert __version__ == "0.12.0"
     with (REPO_ROOT / "pyproject.toml").open("rb") as fh:
-        assert tomllib.load(fh)["project"]["version"] == "0.11.0" == __version__
+        assert tomllib.load(fh)["project"]["version"] == "0.12.0" == __version__
     proc = subprocess.run(
         [sys.executable, "-m", "corpus_architect", "--version"],
         cwd=str(REPO_ROOT), capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "corpus-architect 0.11.0" in proc.stdout
+    assert "corpus-architect 0.12.0" in proc.stdout
+
+
+# ============ DBF-G5-REMEDIATION: attempt-scoped snapshots (R1/R2)
+
+
+def _snapshot_dir(attempt_dir: Path) -> Path:
+    return attempt_dir / evidence.SNAPSHOT_DIRNAME
+
+
+def test_first_freeze_snapshot_inventory_is_exact(tmp_path, monkeypatch) -> None:
+    harness, result = _sealed(tmp_path, monkeypatch)
+    status_before = (result.request_dir / "request_status.json").read_bytes()
+    lessons_before = (result.request_dir / "lessons_learned.jsonl").read_bytes()
+    evidence.freeze_evidence(result.request_dir, 1)
+    snap = _snapshot_dir(result.attempt_dir)
+    # the exact snapshot inventory: byte-exact copies of the live records
+    assert (snap / "request_status.json").read_bytes() == status_before
+    assert (snap / "lessons_learned.jsonl").read_bytes() == lessons_before
+    # tombstone_reconciliation.json is optional: snapshotted only when present
+    if (result.request_dir / "tombstone_reconciliation.json").is_file():
+        assert "attempt-1/evidence_snapshot/tombstone_reconciliation.json" in _paths(
+            _manifest(result.attempt_dir)
+        )
+    else:
+        assert not (snap / "tombstone_reconciliation.json").exists()
+        assert "attempt-1/evidence_snapshot/tombstone_reconciliation.json" not in _paths(
+            _manifest(result.attempt_dir)
+        )
+
+
+def test_refresh_for_disposition_never_adds_or_rewrites_snapshots(
+    tmp_path, monkeypatch
+) -> None:
+    harness, result = _sealed(tmp_path, monkeypatch)
+    evidence.freeze_evidence(result.request_dir, 1)
+    snap = _snapshot_dir(result.attempt_dir)
+    before = _files(snap)
+    mtimes = {p.name: p.stat().st_mtime_ns for p in snap.iterdir()}
+    manifest_before = _manifest_path(result.attempt_dir).read_bytes()
+    disposition.decide(result.request_dir, 1, "submit", actor="architect-agent")
+    view = evidence.freeze_evidence(result.request_dir, 1)  # refresh: the set grew
+    assert view["replayed"] is False
+    assert _manifest_path(result.attempt_dir).read_bytes() != manifest_before
+    assert _files(snap) == before  # no snapshot added or rewritten
+    assert {p.name: p.stat().st_mtime_ns for p in snap.iterdir()} == mtimes
+    # a newly appeared live request-level record is NOT snapshotted on refresh
+    (result.request_dir / "tombstone_reconciliation.json").write_text(
+        json.dumps({"note": "appeared after the freeze"}) + "\n", encoding="utf-8"
+    )
+    assert evidence.verify_evidence(result.request_dir, 1)["status"] == "verified"
+    assert not (snap / "tombstone_reconciliation.json").exists()
+    assert evidence.freeze_evidence(result.request_dir, 1)["replayed"] is True
+
+
+def test_attempt1_evidence_survives_authorized_attempt2(tmp_path, monkeypatch) -> None:
+    """The G5 finding, closed: a later authorized attempt mutating the live
+    request-level records never invalidates attempt 1's frozen evidence."""
+    harness, result = _sealed(tmp_path, monkeypatch)
+    _make_db(result.attempt_dir)
+    evidence.freeze_evidence(result.request_dir, 1)
+    attempt1_snapshot = _files(_snapshot_dir(result.attempt_dir))
+    assert set(attempt1_snapshot) == {"request_status.json", "lessons_learned.jsonl"}
+    status_before = (result.request_dir / "request_status.json").read_bytes()
+    lessons_before = (result.request_dir / "lessons_learned.jsonl").read_bytes()
+    manifest_before = _manifest_path(result.attempt_dir).read_bytes()
+    snap_state = {
+        p.name: (p.read_bytes(), p.stat().st_mtime_ns)
+        for p in _snapshot_dir(result.attempt_dir).iterdir()
+    }
+    # an AUTHORIZED attempt 2 seals and mutates the live request-level records
+    second = _run(
+        harness,
+        attempt=2,
+        actor="qa-operator",
+        authorize_attempt="second attempt for the G5 remediation tests",
+    )
+    assert second.record["attempt"] == 2
+    assert (result.request_dir / "request_status.json").read_bytes() != status_before
+    assert (result.request_dir / "lessons_learned.jsonl").read_bytes() != lessons_before
+    # attempt 1: verify passes, freeze replay is zero-write (manifest and
+    # snapshots byte/mtime unchanged)
+    assert evidence.verify_evidence(result.request_dir, 1)["status"] == "verified"
+    replay = evidence.freeze_evidence(result.request_dir, 1)
+    assert replay["replayed"] is True
+    assert _manifest_path(result.attempt_dir).read_bytes() == manifest_before
+    assert {
+        p.name: (p.read_bytes(), p.stat().st_mtime_ns)
+        for p in _snapshot_dir(result.attempt_dir).iterdir()
+    } == snap_state
+    # attempt 1 backup: the bundle carries the attempt-1-era snapshot bytes,
+    # never the mutated live records, and no root request-level paths at all
+    bundle = tmp_path / "bundle"
+    evidence.backup_command(result.request_dir, 1, bundle)
+    bundle_files = _files(bundle)
+    assert (
+        bundle_files["attempt-1/evidence_snapshot/request_status.json"]
+        == attempt1_snapshot["request_status.json"]
+        != (result.request_dir / "request_status.json").read_bytes()
+    )
+    assert (
+        bundle_files["attempt-1/evidence_snapshot/lessons_learned.jsonl"]
+        == attempt1_snapshot["lessons_learned.jsonl"]
+        != (result.request_dir / "lessons_learned.jsonl").read_bytes()
+    )
+    doc = json.loads((bundle / "backup_manifest.json").read_text(encoding="utf-8"))
+    listed = {entry["path"] for entry in doc["files"]}
+    assert "request_status.json" not in listed
+    assert "lessons_learned.jsonl" not in listed
+    assert "attempt-1/evidence_snapshot/request_status.json" in listed
+    # attempt 1 restore: the restored evidence verifies with the snapshot
+    target = tmp_path / "restored"
+    evidence.restore_command(bundle, target)
+    assert evidence.verify_evidence(target, 1)["status"] == "verified"
+    assert (
+        target / "attempt-1" / "evidence_snapshot" / "request_status.json"
+    ).read_bytes() == attempt1_snapshot["request_status.json"]
+    # attempt 2 has its OWN snapshot from its own first freeze
+    evidence.freeze_evidence(result.request_dir, 2)
+    assert (
+        result.request_dir / "attempt-2" / "evidence_snapshot" / "request_status.json"
+    ).is_file()
+    assert (
+        result.request_dir / "attempt-2" / "evidence_snapshot" / "lessons_learned.jsonl"
+    ).is_file()
+    assert evidence.verify_evidence(result.request_dir, 2)["status"] == "verified"
+
+
+def test_tampered_or_missing_snapshot_refused(tmp_path, monkeypatch) -> None:
+    harness, result = _sealed(tmp_path, monkeypatch)
+    _make_db(result.attempt_dir)
+    evidence.freeze_evidence(result.request_dir, 1)
+    snap = _snapshot_dir(result.attempt_dir) / "request_status.json"
+    raw = snap.read_bytes()
+    snap.write_bytes(raw + b"\n")
+    for action in (
+        lambda: evidence.verify_evidence(result.request_dir, 1),
+        lambda: evidence.freeze_evidence(result.request_dir, 1),
+        lambda: evidence.backup_command(result.request_dir, 1, tmp_path / "b1"),
+    ):
+        with pytest.raises(EvidenceError, match="changed since the freeze"):
+            action()
+    assert not (tmp_path / "b1").exists()
+    snap.write_bytes(raw)  # restore the snapshot bytes
+    assert evidence.verify_evidence(result.request_dir, 1)["status"] == "verified"
+    snap.unlink()  # a recorded snapshot gone missing
+    for action in (
+        lambda: evidence.verify_evidence(result.request_dir, 1),
+        lambda: evidence.freeze_evidence(result.request_dir, 1),
+        lambda: evidence.backup_command(result.request_dir, 1, tmp_path / "b2"),
+    ):
+        with pytest.raises(EvidenceError, match="missing"):
+            action()
+    assert not (tmp_path / "b2").exists()
+    assert _no_staging_leftovers(tmp_path)
+
+
+# ============ DBF-G5-REMEDIATION: the restored operational config (R3)
+
+
+def test_write_restored_operational_config_helper(tmp_path: Path) -> None:
+    frozen = tmp_path / "categories.yaml"
+    frozen.write_text(
+        yaml.safe_dump(
+            {
+                "harvester": {
+                    "top_k": 5,
+                    "state_db": "original/attempt-1/harvester_state.db",
+                    "output_dir": "original/attempt-1/harvested_datasets",
+                    "local_llm": {"model": "m", "base_url": "http://u", "api_key": ""},
+                },
+                "categories": {"c": {"search_query": "q"}},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    frozen_bytes = frozen.read_bytes()
+    dest = tmp_path / "restored_operational_config.yaml"
+    out = configgen.write_restored_operational_config(
+        frozen,
+        tmp_path / "target" / "attempt-1" / "harvester_state.db",
+        tmp_path / "target" / "attempt-1" / "harvested_datasets",
+        dest,
+    )
+    assert out == dest and dest.is_file()
+    assert frozen.read_bytes() == frozen_bytes  # the frozen config is untouched
+    data = yaml.safe_load(dest.read_text(encoding="utf-8"))
+    assert data["harvester"]["state_db"] == (tmp_path / "target" / "attempt-1" / "harvester_state.db").as_posix()
+    assert data["harvester"]["output_dir"] == (tmp_path / "target" / "attempt-1" / "harvested_datasets").as_posix()
+    assert data["harvester"]["local_llm"] == {"model": "m", "base_url": "http://u", "api_key": ""}
+    assert data["harvester"]["top_k"] == 5
+    assert data["categories"] == {"c": {"search_query": "q"}}
+    assert b"\r" not in dest.read_bytes()  # UTF-8/LF
+    assert not dest.with_name(dest.name + ".tmp").exists()
+    dest.unlink()  # the refusal cases below must never (re)create it
+    # a non-redacted frozen config is a bounded refusal; nothing is written
+    frozen.write_text(
+        yaml.safe_dump(
+            {
+                "harvester": {
+                    "state_db": "x",
+                    "output_dir": "y",
+                    "local_llm": {"model": "m", "base_url": "http://u", "api_key": SECRET},
+                },
+                "categories": {},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CorpusArchitectError, match="api_key"):
+        configgen.write_restored_operational_config(frozen, "a", "b", dest)
+    assert not dest.exists()
+    # missing harvester/local_llm mappings and unparseable YAML: bounded
+    frozen.write_text("categories: {}\n", encoding="utf-8")
+    with pytest.raises(CorpusArchitectError, match="harvester mapping"):
+        configgen.write_restored_operational_config(frozen, "a", "b", dest)
+    frozen.write_text("harvester: [unclosed\n", encoding="utf-8")
+    with pytest.raises(CorpusArchitectError, match="parseable"):
+        configgen.write_restored_operational_config(frozen, "a", "b", dest)
+    assert not dest.exists()
+
+
+def test_restore_generates_the_operational_config(tmp_path, monkeypatch, capsys) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+    target = tmp_path / "restored"
+    assert (
+        cli.main(["restore", "--backup", str(bundle), "--target", str(target), "--format", "json"])
+        == 0
+    )
+    view = json.loads(capsys.readouterr().out)
+    resolved = target.resolve()
+    op_config = resolved / "attempt-1" / "restored_operational_config.yaml"
+    op_state_db = resolved / "attempt-1" / "harvester_state.db"
+    op_output_dir = resolved / "attempt-1" / "harvested_datasets"
+    # the JSON view carries the three operational keys, absolute posix paths
+    assert view["operational_config"] == op_config.as_posix()
+    assert view["operational_state_db"] == op_state_db.as_posix()
+    assert view["operational_output_dir"] == op_output_dir.as_posix()
+    assert view["files_restored"] == len(_files(bundle)) - 1  # bundle files only
+    # the file exists under the target attempt dir and parses
+    assert op_config.is_file()
+    cfg = yaml.safe_load(op_config.read_text(encoding="utf-8"))
+    frozen = _config(bundle / "attempt-1")
+    assert cfg["harvester"]["state_db"] == op_state_db.as_posix()
+    assert cfg["harvester"]["output_dir"] == op_output_dir.as_posix()
+    # NOT the original attempt paths
+    assert cfg["harvester"]["state_db"] != frozen["harvester"]["state_db"]
+    assert cfg["harvester"]["output_dir"] != frozen["harvester"]["output_dir"]
+    # redaction, model/base_url, every other key and the categories preserved
+    assert cfg["harvester"]["local_llm"]["api_key"] == ""
+    for key, value in frozen["harvester"].items():
+        if key not in ("state_db", "output_dir"):
+            assert cfg["harvester"][key] == value
+    assert cfg["categories"] == frozen["categories"]
+    assert b"\r" not in op_config.read_bytes()  # LF
+    # the frozen categories.yaml stays byte-identical, untouched evidence
+    assert (target / "attempt-1" / "categories.yaml").read_bytes() == (
+        bundle / "attempt-1" / "categories.yaml"
+    ).read_bytes()
+    # the operational config is in NO bundle/manifest inventory
+    assert not (bundle / "attempt-1" / "restored_operational_config.yaml").exists()
+    bdoc = json.loads((bundle / "backup_manifest.json").read_text(encoding="utf-8"))
+    assert all(
+        entry["path"] != "attempt-1/restored_operational_config.yaml"
+        for entry in bdoc["files"]
+    )
+    assert all(
+        artifact["path"] != "attempt-1/restored_operational_config.yaml"
+        for artifact in _manifest(bundle / "attempt-1")["artifacts"]
+    )
+    # the restored frozen evidence verifies (the extra file is ignored)
+    assert evidence.verify_evidence(target, 1)["status"] == "verified"
+    # the md view lists the operational fields
+    md = evidence.restore_command(bundle, tmp_path / "restored-md", fmt="md")
+    assert "operational_config:" in md
+    assert "operational_state_db:" in md
+    assert "operational_output_dir:" in md
+    assert _no_staging_leftovers(tmp_path)
+
+
+def test_restore_operational_config_failure_leaves_target_untouched(
+    tmp_path, monkeypatch
+) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+
+    def _boom(*_args, **_kwargs):
+        raise CorpusArchitectError("boom-operational-config")
+
+    monkeypatch.setattr(configgen, "write_restored_operational_config", _boom)
+    target = tmp_path / "restored"
+    with pytest.raises(EvidenceError, match="operational config"):
+        evidence.restore_command(bundle, target)
+    assert not target.exists()  # untouched
+    assert _no_staging_leftovers(tmp_path)
+
+
+# ============== DBF-G5-REMEDIATION: the read-only restored preflight (R4)
+
+
+def test_preflight_restored_config_passes(tmp_path, monkeypatch) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+    target = tmp_path / "restored"
+    evidence.restore_command(bundle, target)
+    resolved = target.resolve()
+    assert evidence.preflight_restored_config(target, 1) == {
+        "attempt": 1,
+        "operational_config": (resolved / "attempt-1" / "restored_operational_config.yaml").as_posix(),
+        "state_db": (resolved / "attempt-1" / "harvester_state.db").as_posix(),
+        "output_dir": (resolved / "attempt-1" / "harvested_datasets").as_posix(),
+        "inside_target": True,
+        "api_key_redacted": True,
+    }
+
+
+def test_preflight_passes_with_the_original_workspace_removed(
+    tmp_path, monkeypatch
+) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+    target = tmp_path / "restored"
+    evidence.restore_command(bundle, target)
+    shutil.rmtree(result.request_dir)  # the original workspace is GONE
+    assert evidence.preflight_restored_config(target, 1)["attempt"] == 1
+
+
+def test_preflight_is_read_only_and_lock_free(tmp_path, monkeypatch) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+    target = tmp_path / "restored"
+    evidence.restore_command(bundle, target)
+    before = _files(target)
+    acquired: list = []
+    real_lock = lifecycle.request_lock
+
+    class SpyLock:
+        def __init__(self, *args, **kwargs):
+            acquired.append(args[0] if args else kwargs["request_dir"])
+            self._inner = real_lock(*args, **kwargs)
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, *exc_info):
+            return self._inner.__exit__(*exc_info)
+
+    monkeypatch.setattr(lifecycle, "request_lock", SpyLock)
+    evidence.preflight_restored_config(target, 1)
+    assert acquired == []  # no lock
+    assert _files(target) == before  # writes nothing
+
+
+def test_preflight_refusal_matrix(tmp_path, monkeypatch) -> None:
+    harness, result, bundle, _ = _prepared(tmp_path, monkeypatch)
+    target = tmp_path / "restored"
+
+    def _op() -> Path:
+        return target / "attempt-1" / "restored_operational_config.yaml"
+
+    def _load() -> dict:
+        return yaml.safe_load(_op().read_text(encoding="utf-8"))
+
+    def _save(cfg) -> None:
+        _op().write_text(
+            yaml.safe_dump(cfg, sort_keys=False, default_flow_style=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+    def _set(key: str, value) -> None:
+        cfg = _load()
+        cfg["harvester"][key] = value
+        _save(cfg)
+
+    outside = tmp_path / "original-workspace" / "harvester_state.db"
+    outside.parent.mkdir()
+    outside.write_bytes(b"outside-db")
+
+    cases = [
+        ("missing-config", lambda: _op().unlink(), "missing"),
+        ("invalid-yaml", lambda: _op().write_text("harvester: [unclosed\n", encoding="utf-8"), "parse"),
+        ("no-harvester-mapping", lambda: _op().write_text("categories: {}\n", encoding="utf-8"), "harvester mapping"),
+        ("live-api-key", lambda: _set("local_llm", {**_load()["harvester"]["local_llm"], "api_key": "sk-live"}), "api_key"),
+        ("state-db-outside-target", lambda: _set("state_db", outside.as_posix()), "outside the restore"),
+        ("state-db-relative", lambda: _set("state_db", "attempt-1/harvester_state.db"), "absolute"),
+        ("state-db-missing", lambda: (target / "attempt-1" / "harvester_state.db").unlink(), "state DB"),
+        ("output-dir-missing", lambda: shutil.rmtree(target / "attempt-1" / "harvested_datasets"), "output dir"),
+        ("evidence-tampered", lambda: (target / "attempt-1" / "request.json").write_bytes(b"{}\n"), "changed since the freeze"),
+    ]
+    for label, mutate, match in cases:
+        if target.exists():
+            shutil.rmtree(target)
+        evidence.restore_command(bundle, target)
+        mutate()
+        before = _files(target)
+        with pytest.raises(EvidenceError, match=match) as excinfo:
+            evidence.preflight_restored_config(target, 1)
+        message = str(excinfo.value)
+        assert "\n" not in message and len(message) <= 400  # one bounded line
+        assert _files(target) == before  # read-only: nothing written
 
 
 # --------------------------- handoff V7: copy-based falsification mutants
@@ -1345,6 +1760,34 @@ _MUTANT_PATCHES = {
         "    if False:  # mutant (f): backup ignores the Harvester run lock\n"
         '        raise _error("harvester run lock present")',
         "test_backup_refuses_when_the_harvester_run_lock_is_present",
+    ),
+    "g": (
+        "evidence.py",
+        "    snapshot_dir = attempt_dir / SNAPSHOT_DIRNAME\n"
+        "    for name in REQUEST_LEVEL_ARTIFACTS:\n"
+        "        source = request_dir / name\n"
+        "        if not source.is_file():\n"
+        "            continue\n"
+        "        target = snapshot_dir / name\n"
+        "        if target.exists():\n"
+        "            continue\n",
+        "    return  # mutant (g): snapshot capture disabled (live request records used)\n"
+        "    snapshot_dir = attempt_dir / SNAPSHOT_DIRNAME\n"
+        "    for name in REQUEST_LEVEL_ARTIFACTS:\n"
+        "        source = request_dir / name\n"
+        "        if not source.is_file():\n"
+        "            continue\n"
+        "        target = snapshot_dir / name\n"
+        "        if target.exists():\n"
+        "            continue\n",
+        "test_attempt1_evidence_survives_authorized_attempt2",
+    ),
+    "h": (
+        "configgen.py",
+        '    harvester["state_db"] = Path(state_db).as_posix()\n'
+        '    harvester["output_dir"] = Path(output_dir).as_posix()\n',
+        '    pass  # mutant (h): restored config paths not rewritten to the restored target\n',
+        "test_restore_generates_the_operational_config",
     ),
 }
 
