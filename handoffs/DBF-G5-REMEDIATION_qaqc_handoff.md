@@ -86,3 +86,51 @@ TASK / ROLE QAQC / ITERATION 1 / MODE A / BASE_COMMIT cb9fbaa / HEAD_AT_RETURN /
 TREE_AT_RETURN / REPORT_PATH / BATTERY / PROBE / HAND_CHECKS (one line per item
 1-5) / CRITERIA R1..R7 MET/UNMET with evidence / MUTANTS (a)-(h) + control /
 FINDINGS (file:line) / VERDICT PASS|FAIL. If PASS state CR=0 explicitly.
+
+---
+
+## 5. Dispatch addendum (iteration 1 QAQC)
+
+- **Base/HEAD:** base `75c2dea` (design+handoffs commit); QA evidence
+  (coder report, probe, pre-fix check, this handoff) committed at the new
+  HEAD. Implementation is uncommitted/dirty: **7 modified**
+  (`corpus_architect/__init__.py`, `configgen.py`, `evidence.py`,
+  `docs/OPERATING_EVIDENCE_ROLLBACK.md`, `pyproject.toml`,
+  `tests/test_disposition.py`, `tests/test_evidence.py`); **0 untracked**
+  implementation files; Harvester clean. Only `tests/test_disposition.py`
+  two version-pin literal lines (0.11.0->0.12.0) changed outside
+  `tests/test_evidence.py`.
+- **Coder report:** `qa_qc/reports/DBF-G5-REMEDIATION_iter1_coder.md`
+  (GLM 5.3 via Mistral CLI): 625 passed, pyflakes 0, version 0.12.0,
+  eight copy-based mutants a–h killed + control, 11 new tests; adjudicated
+  deviation: test_evidence.py module docstring kept its prior a–f summary.
+- **Instruments to run yourself (do not trust; inspect code too), from
+  `C:\Git\Corpus Architect`:**
+  - `python qa_qc\reports\DBF-G5-REMEDIATION_iter1_qa_evidence\probe_g5r.py`
+    (42 checks incl. full pytest; expected 42 passed, 0 failed)
+  - `python qa_qc\reports\DBF-G5-REMEDIATION_iter1_qa_evidence\pre_fix_check.py`
+    (5 checks; disposable worktrees at `75c2dea`: control 4/4 selectors
+    green; pre-fix reproduces defect 1 attempt-1 verify failure after
+    attempt 2 and defect 2 restored original state_db path / no operational
+    config; worktrees removed 2/2)
+- **Independent hand-checks required:** reproduce Sol's two scenarios
+  firsthand on fresh disposable workspaces: (1) freeze/verify attempt 1 ->
+  authorized attempt 2 mutates request_status/lessons -> attempt 1 verify,
+  zero-write freeze replay, backup, restore+verify all pass; snapshot bytes
+  are attempt-1-era; attempt 2 own snapshot; (2) restore target: frozen
+  categories.yaml unchanged evidence, operational config absolute restored
+  paths inside target, api_key empty, preflight passes with original
+  workspace removed/renamed, read-only; tampered snapshot/operational
+  config/evidence refused; helper failure leaves target untouched. Also
+  verify R5 docs/version/fences, CR=0 direct byte counts, prior test
+  integrity (only two-line version pin outside test_evidence), eight
+  mutants + control independently, and full battery. Real Harvester
+  `--export-check` with the restored operational config is additionally
+  demonstrated in the follow-on release-trace task; for this task the
+  preflight proof (original removed) plus a fixture-based export-check if
+  feasible is sufficient.
+- **Report path (ABSOLUTE; write ONLY here):**
+  `C:\Git\Corpus Architect\qa_qc\reports\DBF-G5-REMEDIATION_iter1_qa.md`.
+  NEVER write into `C:\Git\Dataset Harvester`; Harvester must stay clean.
+  No task-file edits; no commits. Quote direct CR byte counts for every
+  changed/new task file (expect 0).
