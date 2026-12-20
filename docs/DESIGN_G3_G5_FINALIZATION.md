@@ -114,13 +114,20 @@ mutants; battery/fences/version/CR=0.
 
 **Owner:** Operator + CA. Extends the G2 durable completion/recovery model.
 
-- **Secret redaction.** The durable generated attempt config (`categories.yaml`)
-  and any frozen evidence never contain the harvest LLM `api_key`: the live key
-  is used only through a transient per-run runtime config (deleted after the
-  run / never archived; durable config carries an empty/redacted `api_key` that
-  Harvester accepts for non-LLM levers such as `--list-requests`/
-  `--clear-request`). Redaction is verified by scanning the frozen evidence
-  manifest's artifacts for the configured secret value.
+- **Secret redaction.** The live LLM `api_key` is needed only while the
+  Harvester LLM invocations run. Corpus Architect redacts
+  `harvester.local_llm.api_key` to `""` (keeping model/base_url/other keys
+  intact, LF) in the attempt's generated `categories.yaml` in a `finally` after
+  the attempt's Harvester interactions finish (normal completion, G1 policy
+  block, or exception; G2 recovery/replay paths included), so the durable
+  attempt config and frozen evidence never retain the configured key. Harvester
+  accepts the empty placeholder for the non-LLM levers (`--list-requests`,
+  `--clear-request`, `--export-check`, ...). `evidence` freeze additionally
+  redacts an unredacted `categories.yaml` (crash-left) before hashing and
+  refuses to proceed if redaction cannot be verified; QAQC runs with a known
+  key and asserts the secret is absent from the attempt dir, manifest, bundle
+  and restored target. Existing rail/record/receipt config paths stay the
+  durable `<attempt_dir>/categories.yaml` (no transient-path argv churn).
 - **Frozen evidence.** `corpus-architect evidence --request-dir DIR [--attempt N]
   [--verify] [--format md|json]` writes/verifies
   `<attempt_dir>/evidence_manifest.json` (deterministic SHA-256/bytes of the
@@ -131,13 +138,20 @@ mutants; battery/fences/version/CR=0.
   pins record/seal/payload hashes). `--verify` recomputes and fails bounded on
   missing/tampered files; sealed record/seal are never mutated.
 - **Backup/restore.** `corpus-architect backup --request-dir DIR --attempt N
-  --out DIR` copies, under the request lock and quiescent checks, the attempt's
-  Harvester state DB + its paired output/provenance generation + evidence
-  artifacts into a manifest-verified bundle (`backup_manifest.json` with SHA-256
-  of every file, DB hash, output tree hash, record/seal pins). `corpus-architect
-  restore --backup DIR --target DIR` verifies every hash and restores the DB and
-  output generation together into the target (atomic staging; refuses partial/
-  mismatched bundles). No direct SQLite writes; byte-copy only.
+  --out DIR` copies, under the request lock and with quiescent checks (Harvester
+  run lock `<state_db>.lock` must be absent; source is never modified), the
+  attempt's Harvester state DB (`attempt-<n>/harvester_state.db`) + its paired
+  output/provenance generation (`attempt-<n>/harvested_datasets/**`) + the
+  frozen evidence artifacts + `evidence_manifest.json` (requires frozen evidence
+  first) into a manifest-verified bundle (`backup_manifest.json` with every
+  bundle file's SHA-256/bytes, `state_db_sha256`, `output_tree_sha256` over
+  sorted `harvested_datasets` entries, `evidence_manifest_sha256`, record/seal/
+  payload pins). `corpus-architect restore --backup DIR --target DIR` verifies
+  every bundle hash, file set (no extra/missing), and the DB/output/evidence
+  pins before writing anything, then restores the DB and output generation
+  together into the target via atomic staging (refuses partial/mismatched
+  bundles or a non-empty target; a failure leaves the target untouched). No
+  SQLite access/writes; byte-copy only.
 - **Operating rule doc** (`docs/OPERATING_EVIDENCE_ROLLBACK.md`): serialization
   (G2 `.request.lock`, Harvester's own run lock; never snapshot mid-run),
   durable completion point (the seal), recovery checkpoints (record → lessons →
