@@ -102,3 +102,50 @@ backup-quiescent-complete, restore-verify-before-write,
 restore-db-output-together, no-sqlite-access], MUTATIONS a–f, FINDINGS,
 REQUIRED-CHANGES, SUGGESTIONS, UNVERIFIED, VERDICT APPROVE|REJECT. Cite
 file:line for findings; mark read-verified vs UNVERIFIED honestly.
+
+---
+
+## 5. Auditor-gate dispatch addendum (after QAQC iteration 2 PASS, CR=0)
+
+- **Dispatch tree:** base `0a6139c`; QA evidence committed at HEAD (auditor-gate
+  commit atop `54aec30`); the G5 implementation is uncommitted/dirty (8
+  modified + 3 untracked files) and is what you review.
+- **QA history:** QAQC iteration 1 FAILED on one real finding (CRLF evidence
+  manifests accepted by verify/freeze; CRLF embedded evidence manifest / CRLF
+  backup manifest accepted by restore). Coder iteration 3 (declared non-GLM
+  fallback Qwen3.8 Flash) added the LF-only manifest byte fence
+  `_load_manifest_json` in `corpus_architect/evidence.py` (rejects any CR byte
+  and a missing final LF byte; applied to `_load_manifest_strict`, restore's
+  backup manifest load, and restore's embedded evidence manifest load) plus
+  9 regression tests in `tests/test_evidence.py`. QAQC iteration 2 PASS, CR=0
+  (`qa_qc/reports/DBF-G5-EVIDENCE_iter2_qa.md`): full pytest **612 passed**
+  (532 prior + 80 in tests/test_evidence.py), pyflakes 0, version 0.11.0,
+  schemas compile/byte-identical, probe_g5 72/72, pre_fix_check 10/10, six
+  copy-based mutants a-f KILLED + pristine control PASS, LF round-trip
+  byte-identical, CR=0.
+- **Adjudicated deviations to weigh:**
+  1. `tests/test_disposition.py::test_version_pin` literal `0.10.0` ->
+     `0.11.0` (two lines only; mechanical consequence of the mandated V6
+     version bump; no other prior test modified or weakened).
+  2. `corpus_architect/runner.py` `ACTION_LEVERS` extended with
+     `--release-build` / `--release-gate` to mirror the read-only Harvester
+     G4 levers; fixes a pre-existing at-base failure of
+     `test_cli_wrapper.py::test_generated_config_passes_the_real_harvester_validate_config`
+     (verified pre-existing at base `0a6139c`).
+  3. LF fence also rejects a manifest missing its final LF byte (bounded
+     error), beyond the minimal CR-byte rejection.
+  4. Three temp-fixture writer helpers inside the new `tests/test_evidence.py`
+     were given `newline="\n"` so Windows temp manifests are LF (new file;
+     no prior test affected).
+- **Reports to read:** `qa_qc/reports/DBF-G5-EVIDENCE_iter1_coder.md`,
+  `iter2_coder.md`, `iter3_coder.md`, `DBF-G5-EVIDENCE_iter1_qa.md` (FAIL),
+  `DBF-G5-EVIDENCE_iter2_qa.md` (PASS CR=0). Probe/pre-fix evidence:
+  `qa_qc/reports/DBF-G5-EVIDENCE_iter1_qa_evidence/{probe_g5.py,pre_fix_check.py}`
+  (committed).
+- **Task files under review:** new `corpus_architect/evidence.py`,
+  `tests/test_evidence.py`, `docs/OPERATING_EVIDENCE_ROLLBACK.md`; modified
+  `corpus_architect/configgen.py`, `loop.py`, `cli.py`, `errors.py`,
+  `runner.py`, `__init__.py`, `pyproject.toml`, `tests/test_disposition.py`.
+- **Read-only reminder:** read_file only; do not modify any tracked or
+  untracked file; return the full report body in chat ending with the exact
+  `=== HANDOFF RETURN ===` block required by §4 above.
